@@ -1,0 +1,54 @@
+@model List<Expertise.Domain.Notifications.Notification>
+@{
+    ViewData["Title"] = "Уведомления";
+    var unreadOnly = ViewData["UnreadOnly"] is true;
+    var unreadCount = (int)(ViewData["UnreadCount"] ?? 0);
+    var today = DateTime.Today;
+}
+
+<div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+    <h1 class="h3 mb-0">Уведомления</h1>
+    <span class="text-muted small">непрочитанных: @unreadCount</span>
+    <div class="ms-auto d-flex gap-2">
+        <div class="btn-group btn-group-sm" role="group" aria-label="Фильтр">
+            <a class="btn @(unreadOnly ? "btn-outline-secondary" : "btn-secondary")" asp-action="Index">Все</a>
+            <a class="btn @(unreadOnly ? "btn-secondary" : "btn-outline-secondary")" asp-action="Index" asp-route-unread="true">Непрочитанные</a>
+        </div>
+        @if (unreadCount > 0)
+        {
+            <form asp-action="ReadAll" method="post">
+                <button class="btn btn-sm btn-outline-primary">Отметить все прочитанными</button>
+            </form>
+        }
+    </div>
+</div>
+
+@if (Model.Count == 0)
+{
+    <div class="text-muted">@(unreadOnly ? "Непрочитанных уведомлений нет." : "Уведомлений пока нет.")</div>
+}
+else
+{
+    <div class="list-group">
+        @foreach (var n in Model)
+        {
+            var local = n.CreatedAt.ToLocalTime();
+            <form asp-action="Open" asp-route-id="@n.Id" method="post" class="list-group-item list-group-item-action p-0 @(n.IsRead ? "" : "list-group-item-primary")">
+                <button type="submit" class="btn w-100 text-start px-3 py-2 border-0 rounded-0" style="color:inherit">
+                    <div class="d-flex gap-2 align-items-baseline">
+                        @if (!n.IsRead) { <span class="badge bg-primary">новое</span> }
+                        <span class="@(n.IsRead ? "" : "fw-semibold")">@n.Title</span>
+                        <span class="ms-auto small text-muted text-nowrap">
+                            @(local.Date == today ? local.ToString("HH:mm") : local.ToString("dd.MM.yyyy HH:mm"))
+                        </span>
+                    </div>
+                    @if (!string.IsNullOrEmpty(n.Text))
+                    {
+                        <div class="small text-muted mt-1">@n.Text</div>
+                    }
+                </button>
+            </form>
+        }
+    </div>
+    <p class="small text-muted mt-2">Показаны последние 100 уведомлений. Нажмите на уведомление, чтобы перейти к объекту.</p>
+}

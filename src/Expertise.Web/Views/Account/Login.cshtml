@@ -1,0 +1,96 @@
+@model LoginViewModel
+@inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment Env
+@{
+    ViewData["Title"] = "Вход";
+}
+
+<div class="auth-wrap">
+    <div class="auth-hero">
+        <span class="brand-mark mb-4" aria-hidden="true">
+            <svg viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 2.5h7l3 3v8H3z" /><path d="M10 2.5v3h3" /><path d="M5.5 9.5l1.7 1.7 3.3-3.4" />
+            </svg>
+        </span>
+        <h1>Комплексная вневедомственная экспертиза проектов</h1>
+        <p class="mb-0">Единое рабочее место заказчика, экспертной организации и Палаты.</p>
+        <ul class="auth-features">
+            <li><span>①</span>Подача проекта и документов с контролем целостности файлов</li>
+            <li><span>②</span>Замечания, ответы и сроки по каждому разделу</li>
+            <li><span>③</span>Заключение с ЭЦП и передача в государственный Портал</li>
+            <li><span>④</span>Журнал аудита с цепочкой хешей</li>
+        </ul>
+    </div>
+
+    <div class="auth-form">
+        <div class="eyebrow mb-1">НЦИС-КВЭ</div>
+        <h2 class="h3 mb-4">Вход в систему</h2>
+        <form asp-action="Login" method="post">
+            <input type="hidden" asp-for="ReturnUrl" />
+            <div asp-validation-summary="ModelOnly" class="text-danger small"></div>
+            <div class="mb-3">
+                <label asp-for="Email" class="form-label"></label>
+                <input asp-for="Email" class="form-control" autocomplete="username" autofocus placeholder="name@organization.kz" />
+                <span asp-validation-for="Email" class="text-danger small"></span>
+            </div>
+            <div class="mb-4">
+                <label asp-for="Password" class="form-label"></label>
+                <input asp-for="Password" class="form-control" autocomplete="current-password" />
+                <span asp-validation-for="Password" class="text-danger small"></span>
+            </div>
+            <button type="submit" class="btn btn-primary w-100">Войти</button>
+        </form>
+
+        <div class="auth-divider"><span>или</span></div>
+
+        <form asp-action="LoginEds" method="post" data-eds-purpose="login">
+            <input type="hidden" name="signedXml" />
+            <input type="hidden" name="returnUrl" value="@Model.ReturnUrl" />
+            <button type="button" class="btn btn-outline-primary w-100 d-inline-flex align-items-center justify-content-center gap-2" data-eds-sign>
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="2.5" y="6.5" width="11" height="7.5" rx="1.5" /><path d="M5 6.5V4.8a3 3 0 0 1 6 0v1.7" /><path d="M8 9.5v1.8" />
+                </svg>
+                Войти с ЭЦП (NCALayer)
+            </button>
+            <div data-eds-status></div>
+        </form>
+        <p class="small mt-3 mb-0 text-muted">
+            Нет учётной записи? <a asp-action="Register">Зарегистрируйтесь по ЭЦП</a> или обратитесь к администратору организации.<br />
+            <a asp-controller="Help" asp-action="Index">Как пользоваться системой →</a>
+        </p>
+    </div>
+</div>
+
+@if (Env.IsDevelopment())
+{
+    <div class="card demo-accounts">
+        <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <strong>Демо-пользователи</strong>
+            <span class="small text-muted">только в режиме разработки · пароль у всех одинаковый — см. README · нажмите на e-mail</span>
+        </div>
+        <div class="card-body p-0 table-responsive">
+            <table class="table table-sm small mb-0">
+                <tbody>
+                @foreach (var acc in Expertise.Infrastructure.Persistence.DbSeeder.DemoAccounts)
+                {
+                    <tr>
+                        <td><a href="#" class="demo-login" data-email="@acc.Email">@acc.Email</a></td>
+                        <td class="text-muted">@Roles.DisplayName(acc.Role)</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+    <partial name="_EdsSign" />
+    <script>
+        document.querySelectorAll('.demo-login').forEach(a => a.addEventListener('click', e => {
+            e.preventDefault();
+            document.getElementById('Email').value = a.dataset.email;
+            document.getElementById('Password').focus();
+        }));
+    </script>
+}

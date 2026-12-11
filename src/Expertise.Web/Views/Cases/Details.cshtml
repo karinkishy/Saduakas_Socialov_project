@@ -1,0 +1,540 @@
+@model CaseDetailsViewModel
+@using Expertise.Domain.Remarks
+@using Expertise.Domain.Conclusions
+@using Expertise.Domain.Integration
+@{
+    var c = Model.Case;
+    var p = Model.Project;
+    ViewData["Title"] = $"Дело {p.RegistrationNumber}";
+    var today = DateOnly.FromDateTime(DateTime.Today);
+    var workableSections = c.Sections.Where(s => Model.CanWorkOn(s) && s.Status == SectionStatus.InReview).OrderBy(s => s.Code).ToList();
+}
+
+@* ---------- Шапка ---------- *@
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+    <div>
+        <div class="text-muted small">
+            Экспертное дело по проекту
+            <a asp-controller="Projects" asp-action="Details" asp-route-id="@p.Id" class="mono">@p.RegistrationNumber</a>
+        </div>
+        <h1 class="h3 mb-1">@p.Name</h1>
+        <span class="badge @Badges.For(c.Status)">@c.Status.DisplayName()</span>
+        <span class="small text-muted ms-2">
+            Руководитель группы: <strong>@Model.NameOf(c.GroupLeadUserId)</strong>
+            · Срок: @(c.DueDate?.ToString("dd.MM.yyyy") ?? "—")
+        </span>
+    </div>
+    @if (Model.CanManage)
+    {
+        <div class="d-flex flex-wrap gap-2">
+            @foreach (var next in ExpertCase.Flow.NextFrom(c.Status)
+                          .Where(s => s is CaseStatus.InReview or CaseStatus.ConclusionPreparation))
+            {
+                <form asp-action="ChangeStatus" asp-route-id="@c.Id" method="post">
+                    <input type="hidden" name="to" value="@next" />
+                    <button class="btn btn-primary">
+                        @(next == CaseStatus.InReview && c.Status == CaseStatus.TeamForming ? "Начать рассмотрение"
+                            : next == CaseStatus.InReview ? "Вернуть на рассмотрение"
+                            : "Перейти к подготовке заключения")
+                    </button>
+                </form>
+            }
+        </div>
+    }
+</div>
+
+@if (Model.IsOrgAdmin)
+{
+    <form asp-action="SetLead" asp-route-id="@c.Id" method="post" class="d-flex gap-2 align-items-center mb-3" style="max-width: 560px">
+        <label class="small text-nowrap" for="leadUserId">Руководитель группы</label>
+        <select id="leadUserId" name="leadUserId" class="form-select form-select-sm" asp-items="Model.GroupLeads"></select>
+        <button class="btn btn-sm btn-outline-primary">Назначить</button>
+    </form>
+}
+
+@* ---------- Разделы ---------- *@
+<div class="card mb-4">
+    <div class="card-header">Разделы и эксперты</div>
+    <div class="table-responsive">
+        <table class="table table-sm align-middle mb-0 small">
+            <thead>
+            <tr><th>Раздел</th><th>Эксперт</th><th>Срок</th><th>Замечания</th><th>Статус</th><th></th></tr>
+            </thead>
+            <tbody>
+            @foreach (var s in c.Sections.OrderBy(s => s.Code))
+            {
+                var remarks = c.Remarks.Where(r => r.CaseSectionId == s.Id).ToList();
+                var open = remarks.Count(r => r.Status != RemarkStatus.Closed);
+                var history = s.Assignments.OrderBy(a => a.AssignedAt).ToList();
+                <tr>
+                    <td><strong>@s.Code</strong> @s.Name</td>
+                    <td>
+                        @Model.NameOf(s.ExpertUserId)
+                        @if (s.ExpertUserId == Model.CurrentUserId) { <span class="badge text-bg-primary">вы</span> }
+                        @if (history.Count > 1)
+                        {
+                            <details class="text-muted">
+                                <summary>история назначений (@history.Count)</summary>
+                                @foreach (var a in history)
+                                {
+                                    <div>
+                                        @a.AssignedAt.ToLocalTime().ToString("dd.MM.yyyy") — @Model.NameOf(a.ExpertUserId):
+                                        «@a.Reason» @(a.RevokedAt is null ? "(действует)" : "(заменён)")
+                                    </div>
+                                }
+                            </details>
+                        }
+                    </td>
+                    <td class="@(s.DueDate < today && s.Status != SectionStatus.Closed ? "text-danger fw-semibold" : "")">
+                        @(s.DueDate?.ToString("dd.MM.yyyy") ?? "—")
+                    </td>
+                    <td>@(remarks.Count == 0 ? "—" : $"{open} откр. / {remarks.Count}")</td>
+                    <td><span class="badge @Badges.For(s.Status)">@s.Status.DisplayName()</span></td>
+                    <td class="text-end text-nowrap">
+                        @if (Model.CanManage && s.Status != SectionStatus.Closed)
+                        {
+                            <button class="btn btn-sm btn-outline-secondary" data-bs-toggle="collapse" data-bs-target="#assign-@s.Id">
+                                @(s.ExpertUserId is null ? "Назначить" : "Заменить")
+                            </button>
+                        }
+                        @if (Model.CanWorkOn(s) && s.Status == SectionStatus.InReview && c.Status == CaseStatus.InReview)
+                        {
+                            <form asp-action="CloseSection" asp-route-id="@c.Id" method="post" class="d-inline">
+                                <input type="hidden" name="sectionId" value="@s.Id" />
+                                <button class="btn btn-sm btn-outline-success" disabled="@(open > 0)"
+                                        title="@(open > 0 ? "Есть незакрытые замечания" : null)">Закрыть раздел</button>
+                            </form>
+                        }
+                    </td>
+                </tr>
+                @if (Model.CanManage && s.Status != SectionStatus.Closed)
+                {
+                    <tr class="collapse" id="assign-@s.Id">
+                        <td colspan="6" class="bg-body-tertiary">
+                            <form asp-action="Assign" asp-route-id="@c.Id" method="post" class="row g-2 align-items-end">
+                                <input type="hidden" name="sectionId" value="@s.Id" />
+                                <div class="col-md-4">
+                                    <label class="form-label small mb-0">Эксперт</label>
+                                    <select name="expertUserId" class="form-select form-select-sm" required>
+                                        <option value="">— выберите —</option>
+                                        @foreach (var e in Model.Experts)
+                                        {
+                                            if (e.IsBlocked)
+                                            {
+                                                <option value="@e.Id" disabled>⛔ @e.Name — конфликт интересов: @e.Note</option>
+                                            }
+                                            else if (e.Note is not null)
+                                            {
+                                                <option value="@e.Id">⚠ @e.Name — @e.Note</option>
+                                            }
+                                            else
+                                            {
+                                                <option value="@e.Id">@e.Name</option>
+                                            }
+                                        }
+                                    </select>
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label small mb-0">Основание назначения</label>
+                                    <input name="reason" class="form-control form-control-sm" required placeholder="Например: аттестат по разделу @s.Code" />
+                                </div>
+                                <div class="col-md-2">
+                                    <label class="form-label small mb-0">Срок</label>
+                                    <input type="date" name="dueDate" class="form-control form-control-sm" value="@s.DueDate?.ToString("yyyy-MM-dd")" />
+                                </div>
+                                <div class="col-md-2"><button class="btn btn-sm btn-primary w-100">Сохранить</button></div>
+                            </form>
+                        </td>
+                    </tr>
+                }
+            }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@* ---------- Заключение (п. 5.4) ---------- *@
+@if (c.Status >= CaseStatus.ConclusionPreparation)
+{
+    var k = c.CurrentConclusion;
+    var history = c.Conclusions.Where(x => x.Status == ConclusionStatus.Superseded).OrderByDescending(x => x.VersionNumber).ToList();
+    <div class="card mb-4 border-primary-subtle" id="conclusion">
+        <div class="card-header d-flex flex-wrap gap-2 align-items-center">
+            <strong>Заключение</strong>
+            @if (k is not null)
+            {
+                <span class="small text-muted">версия @k.VersionNumber</span>
+                <span class="badge @Badges.For(k.Status)">@k.Status.DisplayName()</span>
+                <span class="badge @Badges.For(k.Result)">@k.Result.DisplayName()</span>
+                @if (!Model.IsCustomer || k.Status == ConclusionStatus.Signed)
+                {
+                <a class="ms-auto small" asp-controller="Conclusions" asp-action="Print" asp-route-conclusionId="@k.Id" target="_blank">
+                    @(k.IsEditable ? "Предпросмотр печатной формы" : "Печатная форма")
+                </a>
+                }
+            }
+        </div>
+        <div class="card-body">
+            @if (k is null)
+            {
+                @if (Model.CanManage && c.Status == CaseStatus.ConclusionPreparation)
+                {
+                    <form asp-controller="Conclusions" asp-action="Create" asp-route-caseId="@c.Id" method="post">
+                        <p class="small text-muted mb-2">Черновик будет собран автоматически по итогам закрытых разделов и замечаний.</p>
+                        <button class="btn btn-primary">Сформировать черновик заключения</button>
+                    </form>
+                }
+                else
+                {
+                    <p class="text-muted small mb-0">Заключение ещё не сформировано.</p>
+                }
+            }
+            else if (Model.IsCustomer && k.Status is ConclusionStatus.Draft or ConclusionStatus.OnSigning)
+            {
+                <p class="text-muted small mb-0">Экспертная организация готовит заключение. Оно появится здесь после подписания.</p>
+            }
+            else if (k.IsEditable && Model.CanManage)
+            {
+                <form asp-controller="Conclusions" asp-action="Save" asp-route-conclusionId="@k.Id" method="post">
+                    <div class="row g-2 mb-2">
+                        <div class="col-md-4">
+                            <label class="form-label small mb-0">Результат</label>
+                            <select name="result" class="form-select form-select-sm">
+                                @foreach (var res in Enum.GetValues<ConclusionResult>())
+                                {
+                                    <option value="@res" selected="@(res == k.Result)">@res.DisplayName()</option>
+                                }
+                            </select>
+                        </div>
+                    </div>
+                    <label class="form-label small mb-0">Текст заключения</label>
+                    <textarea name="text" class="form-control form-control-sm mb-2" rows="12">@k.Text</textarea>
+                    <button class="btn btn-sm btn-outline-primary">Сохранить черновик</button>
+                </form>
+                <form asp-controller="Conclusions" asp-action="SendToSigning" asp-route-conclusionId="@k.Id" method="post" class="mt-3">
+                    <p class="small text-muted mb-1">
+                        Перед отправкой система проверит обязательные реквизиты и зафиксирует содержимое (SHA-256).
+                        После этого текст изменить нельзя.
+                    </p>
+                    <button class="btn btn-primary">Направить на подписание</button>
+                </form>
+            }
+            else
+            {
+                <p style="white-space: pre-line" class="mb-3">@k.Text</p>
+
+                @if (k.ContentSha256 is not null)
+                {
+                    <div class="small mb-3">
+                        <span class="text-muted">SHA-256 зафиксированного содержимого:</span>
+                        <span class="mono text-break">@k.ContentSha256</span>
+                    </div>
+
+                    <table class="table table-sm small align-middle">
+                        <thead><tr><th>Роль</th><th>Подписант</th><th>Время</th><th>Отпечаток ключа</th></tr></thead>
+                        <tbody>
+                        @foreach (var role in Conclusion.RequiredSignerRoles)
+                        {
+                            var sig = k.Signatures.FirstOrDefault(s => s.SignerRole == role);
+                            <tr>
+                                <td>@Roles.DisplayName(role)</td>
+                                @if (sig is null)
+                                {
+                                    <td colspan="3" class="text-muted">ожидается подпись</td>
+                                }
+                                else
+                                {
+                                    <td>✅ @sig.SignerName</td>
+                                    <td>@sig.SignedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")</td>
+                                    <td class="mono">@sig.KeyThumbprint</td>
+                                }
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                }
+
+                <div class="d-flex flex-wrap gap-2 align-items-start">
+                    @if (k.Status == ConclusionStatus.OnSigning && Model.SignAsRole is { } signAs
+                         && k.Signatures.All(s => s.SignerUserId != Model.CurrentUserId && s.SignerRole != signAs))
+                    {
+                        <form asp-controller="Conclusions" asp-action="Sign" asp-route-conclusionId="@k.Id" method="post" class="d-flex gap-2">
+                            <input type="password" name="password" class="form-control form-control-sm" style="max-width: 220px"
+                                   placeholder="Пароль (PIN ключа)" autocomplete="current-password" required />
+                            <button class="btn btn-sm btn-success text-nowrap">Подписать как: @Roles.DisplayName(signAs)</button>
+                        </form>
+                    }
+                    @if (k.ContentSnapshot is not null)
+                    {
+                        <form asp-controller="Conclusions" asp-action="Verify" asp-route-conclusionId="@k.Id" method="post">
+                            <button class="btn btn-sm btn-outline-secondary">Проверить подписи</button>
+                        </form>
+                        <a class="btn btn-sm btn-outline-secondary" asp-controller="Conclusions" asp-action="Download" asp-route-conclusionId="@k.Id">Скачать подписанный пакет</a>
+                    }
+                    @if (k.Status == ConclusionStatus.Signed && c.Status == CaseStatus.Signed && Model.CanManage)
+                    {
+                        <form asp-controller="Conclusions" asp-action="Correct" asp-route-caseId="@c.Id" method="post">
+                            <button class="btn btn-sm btn-outline-warning">Создать новую версию (исправление)</button>
+                        </form>
+                    }
+                </div>
+
+                @if (k.Status == ConclusionStatus.OnSigning && (Model.CanManage || Model.SignAsRole == Roles.Signer))
+                {
+                    <form asp-controller="Conclusions" asp-action="ReturnToDraft" asp-route-conclusionId="@k.Id" method="post" class="d-flex gap-2 mt-3">
+                        <input name="reason" class="form-control form-control-sm" style="max-width: 420px" placeholder="Причина возврата на доработку" required />
+                        <button class="btn btn-sm btn-outline-danger text-nowrap">Вернуть на доработку</button>
+                    </form>
+                }
+            }
+
+            @if (history.Count > 0)
+            {
+                <div class="small text-muted mt-3">
+                    Предыдущие версии:
+                    @foreach (var h in history)
+                    {
+                        <a asp-controller="Conclusions" asp-action="Print" asp-route-conclusionId="@h.Id" target="_blank" class="ms-2">v@(h.VersionNumber) (заменена)</a>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+}
+
+@* ---------- Передача в Портал (п. 5.5) ---------- *@
+@if (c.Status >= CaseStatus.Signed)
+{
+    var hasActive = Model.PortalMessages.Any(m => m.Status != PortalMessageStatus.Failed && m.ConclusionId == c.CurrentConclusion?.Id);
+    <div class="card mb-4" id="portal">
+        <div class="card-header d-flex flex-wrap gap-2 align-items-center">
+            <strong>Передача в государственный Портал</strong>
+            @if (Model.CanManage && c.Status == CaseStatus.Signed && !hasActive)
+            {
+                <form asp-controller="Portal" asp-action="Send" asp-route-caseId="@c.Id" method="post" class="ms-auto">
+                    <button class="btn btn-sm btn-primary">Отправить заключение в Портал</button>
+                </form>
+            }
+            @if (Model.CanManage && c.Status == CaseStatus.SentToPortal)
+            {
+                <form asp-controller="Portal" asp-action="CloseCase" asp-route-caseId="@c.Id" method="post" class="ms-auto">
+                    <button class="btn btn-sm btn-outline-success">Закрыть дело</button>
+                </form>
+            }
+        </div>
+        <div class="card-body">
+            @if (Model.PortalMessages.Count == 0)
+            {
+                <p class="small text-muted mb-0">
+                    @(c.Status == CaseStatus.Signed ? "Заключение подписано и готово к отправке." : "Сообщений не было.")
+                </p>
+            }
+            @foreach (var m in Model.PortalMessages)
+            {
+                <div class="border rounded p-2 mb-2 small">
+                    <div class="d-flex flex-wrap gap-2 align-items-center">
+                        <span class="badge @Badges.For(m.Status)">@m.Status.DisplayName()</span>
+                        <span>Попыток: @m.Attempts</span>
+                        @if (m.PortalReceipt is not null)
+                        {
+                            <span>· Квитанция Портала: <strong class="mono">@m.PortalReceipt</strong>
+                                от @m.DeliveredAt?.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")</span>
+                        }
+                        else if (m.Status == PortalMessageStatus.Pending)
+                        {
+                            <span class="text-muted">· следующая попытка в @m.NextAttemptAt.ToLocalTime().ToString("HH:mm:ss")</span>
+                        }
+                        <span class="ms-auto text-muted mono" title="Корреляционный идентификатор">@m.CorrelationId</span>
+                    </div>
+                    @if (m.LastError is not null && m.Status != PortalMessageStatus.Delivered)
+                    {
+                        <div class="text-danger mt-1">Последняя ошибка: @m.LastError</div>
+                    }
+                    @if (m.Status == PortalMessageStatus.Failed && Model.CanManage)
+                    {
+                        <form asp-controller="Portal" asp-action="Retry" asp-route-messageId="@m.Id" method="post" class="mt-2">
+                            <button class="btn btn-sm btn-outline-danger">Повторить отправку</button>
+                        </form>
+                    }
+                    @if (m.AttemptLog.Count > 0)
+                    {
+                        <details class="mt-1">
+                            <summary>Журнал попыток (@m.AttemptLog.Count)</summary>
+                            <table class="table table-sm mb-0 mt-1">
+                                <thead><tr><th>№</th><th>Запрос</th><th>Ответ</th><th>мс</th><th>Результат</th></tr></thead>
+                                <tbody>
+                                @foreach (var a in m.AttemptLog.OrderBy(a => a.AttemptNumber))
+                                {
+                                    <tr>
+                                        <td>@a.AttemptNumber</td>
+                                        <td>@a.RequestAt.ToLocalTime().ToString("HH:mm:ss.fff")</td>
+                                        <td>@a.ResponseAt.ToLocalTime().ToString("HH:mm:ss.fff")</td>
+                                        <td>@a.DurationMs</td>
+                                        <td class="@(a.Success ? "text-success" : "text-danger")">@(a.Success ? $"✔ {a.Receipt}" : $"✖ {a.Error}")</td>
+                                    </tr>
+                                }
+                                </tbody>
+                            </table>
+                        </details>
+                    }
+                </div>
+            }
+        </div>
+    </div>
+    @if (Model.PortalMessages.Any(m => m.Status == PortalMessageStatus.Pending))
+    {
+        <script>
+            // Пока сообщение в очереди, обновляем страницу, чтобы увидеть результат фоновой отправки.
+            setTimeout(() => { if (!document.activeElement || !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) location.reload(); }, 4000);
+        </script>
+    }
+}
+
+@* ---------- Замечания ---------- *@
+<div class="d-flex justify-content-between align-items-center mb-2">
+    <h2 class="h5 mb-0">Замечания</h2>
+    @if (workableSections.Count > 0 && c.Status == CaseStatus.InReview)
+    {
+        <button class="btn btn-sm btn-primary" data-bs-toggle="collapse" data-bs-target="#newRemark">Новое замечание</button>
+    }
+</div>
+
+@if (workableSections.Count > 0 && c.Status == CaseStatus.InReview)
+{
+    <form id="newRemark" asp-action="AddRemark" asp-route-id="@c.Id" method="post" class="collapse card card-body mb-3">
+        <div class="row g-2">
+            <div class="col-md-3">
+                <label class="form-label small mb-0">Раздел</label>
+                <select name="SectionId" class="form-select form-select-sm">
+                    @foreach (var s in workableSections) { <option value="@s.Id">@s.Code — @s.Name</option> }
+                </select>
+            </div>
+            <div class="col-md-5">
+                <label class="form-label small mb-0">Файл и версия</label>
+                <select name="FileVersionId" class="form-select form-select-sm" asp-items="Model.FileVersions">
+                    <option value="">— без привязки к файлу —</option>
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small mb-0">Лист / узел</label>
+                <input name="PageRef" class="form-control form-control-sm" placeholder="Лист 12" />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small mb-0">Категория</label>
+                <select name="Category" class="form-select form-select-sm" asp-items="Html.GetEnumSelectList<RemarkCategory>()"></select>
+            </div>
+            <div class="col-12">
+                <label class="form-label small mb-0">Суть замечания</label>
+                <textarea name="Text" class="form-control form-control-sm" rows="3" required></textarea>
+            </div>
+            <div class="col-md-8">
+                <label class="form-label small mb-0">Нормативное основание</label>
+                <input name="NormativeReference" class="form-control form-control-sm" placeholder="СН РК …, п. …" />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small mb-0">Срок ответа</label>
+                <input type="date" name="ResponseDueDate" class="form-control form-control-sm" />
+            </div>
+            <div class="col-md-2 d-flex align-items-end"><button class="btn btn-sm btn-primary w-100">Сохранить черновик</button></div>
+        </div>
+    </form>
+}
+
+@if (!Model.VisibleRemarks.Any())
+{
+    <p class="text-muted small">Замечаний пока нет.</p>
+}
+
+@foreach (var r in Model.VisibleRemarks)
+{
+    var sec = c.Sections.First(s => s.Id == r.CaseSectionId);
+    var canWork = Model.CanWorkOn(sec);
+    var latest = r.FileVersion is null ? null : Model.LatestVersionOf(r.FileVersion);
+    var overdue = r.ResponseDueDate < today && r.Status is RemarkStatus.Sent or RemarkStatus.Rejected;
+
+    <div class="card mb-3" id="remark-@r.Id">
+        <div class="card-header d-flex flex-wrap gap-2 align-items-center small">
+            <strong>@sec.Code</strong>
+            <span class="badge @Badges.For(r.Category)">@r.Category.DisplayName()</span>
+            <span class="badge @Badges.For(r.Status)">@r.Status.DisplayName()</span>
+            @if (r.FileVersion is { } fv)
+            {
+                <span>
+                    · <a asp-controller="Projects" asp-action="Download" asp-route-versionId="@fv.Id">@Model.DocumentTitleOf(fv), v@(fv.VersionNumber)</a>
+                    @if (r.PageRef is not null) { <span>, @r.PageRef</span> }
+                </span>
+                @if (latest is not null && latest.Id != fv.Id)
+                {
+                    <span class="badge text-bg-info">есть новая версия v@(latest.VersionNumber)</span>
+                }
+            }
+            <span class="ms-auto text-muted @(overdue ? "text-danger fw-semibold" : "")">
+                @Model.NameOf(r.AuthorUserId) · @r.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy")
+                @if (r.ResponseDueDate is { } due) { <span>· ответ до @due.ToString("dd.MM.yyyy")</span> }
+            </span>
+        </div>
+        <div class="card-body">
+            <p class="mb-1" style="white-space: pre-line">@r.Text</p>
+            @if (r.NormativeReference is not null)
+            {
+                <p class="small text-muted mb-2">Основание: @r.NormativeReference</p>
+            }
+
+            @if (r.Messages.Count > 0)
+            {
+                <div class="border-start ps-3 mb-2">
+                    @foreach (var m in r.Messages.OrderBy(m => m.CreatedAt))
+                    {
+                        var attached = Model.FindVersion(m.FileVersionId);
+                        <div class="small mb-2">
+                            <span class="fw-semibold">@m.Kind.DisplayName()</span>
+                            <span class="text-muted">— @Model.NameOf(m.AuthorUserId), @m.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</span>
+                            <div style="white-space: pre-line">@m.Text</div>
+                            @if (attached is not null)
+                            {
+                                <div>📎 <a asp-controller="Projects" asp-action="Download" asp-route-versionId="@attached.Id">@Model.DocumentTitleOf(attached), v@(attached.VersionNumber) — @attached.OriginalFileName</a></div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+
+            @* --- Действия эксперта --- *@
+            @if (canWork && c.Status == CaseStatus.InReview)
+            {
+                <div class="d-flex flex-wrap gap-2">
+                    @if (r.Status == RemarkStatus.Prepared)
+                    {
+                        <form asp-action="SendRemark" asp-route-remarkId="@r.Id" method="post"><button class="btn btn-sm btn-primary">Направить заказчику</button></form>
+                        <form asp-action="WithdrawDraft" asp-route-remarkId="@r.Id" method="post"><button class="btn btn-sm btn-outline-danger">Отозвать черновик</button></form>
+                    }
+                    @if (r.Status == RemarkStatus.ResponseReceived)
+                    {
+                        <form asp-action="Decide" asp-route-remarkId="@r.Id" method="post" class="d-flex flex-wrap gap-2 w-100">
+                            <input name="comment" class="form-control form-control-sm flex-grow-1" style="max-width: 480px" placeholder="Комментарий (обязателен, если ответ не принят)" />
+                            <button name="accept" value="true" class="btn btn-sm btn-success">Принять ответ</button>
+                            <button name="accept" value="false" class="btn btn-sm btn-outline-danger">Не принять</button>
+                        </form>
+                    }
+                    @if (r.Status == RemarkStatus.Accepted)
+                    {
+                        <form asp-action="CloseRemark" asp-route-remarkId="@r.Id" method="post"><button class="btn btn-sm btn-outline-secondary">Закрыть замечание</button></form>
+                    }
+                </div>
+            }
+
+            @* --- Ответ заказчика --- *@
+            @if (Model.IsCustomer && r.Status is RemarkStatus.Sent or RemarkStatus.Rejected && c.Status == CaseStatus.InReview)
+            {
+                <form asp-action="Respond" asp-route-remarkId="@r.Id" method="post" enctype="multipart/form-data" class="mt-2">
+                    <textarea name="text" class="form-control form-control-sm mb-2" rows="2" required placeholder="Ответ на замечание"></textarea>
+                    <div class="d-flex gap-2 align-items-center">
+                        <input type="file" name="file" class="form-control form-control-sm" style="max-width: 360px" />
+                        <span class="small text-muted">@(r.FileVersion is null ? "файл необязателен" : "загрузится как новая версия того же документа")</span>
+                        <button class="btn btn-sm btn-primary ms-auto">Отправить ответ</button>
+                    </div>
+                </form>
+            }
+        </div>
+    </div>
+}

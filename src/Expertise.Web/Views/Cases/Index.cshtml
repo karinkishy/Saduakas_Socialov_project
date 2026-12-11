@@ -1,0 +1,52 @@
+@model List<CaseListItem>
+@{
+    ViewData["Title"] = "Экспертные дела";
+    var isCustomer = User.IsInRole(Roles.Customer);
+    var isExpert = User.IsInRole(Roles.Expert);
+}
+
+<h1 class="h3 mb-3">Экспертные дела</h1>
+
+@if (Model.Count == 0)
+{
+    <p class="text-muted">Дел нет. Дело создаётся, когда экспертная организация принимает проект.</p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+            <tr>
+                <th>Проект</th>
+                <th>Статус</th>
+                <th>Срок</th>
+                <th>Разделы закрыты</th>
+                @if (isExpert) { <th>Мои разделы</th> }
+                <th>@(isCustomer ? "Ждут вашего ответа" : "Ждут решения эксперта")</th>
+            </tr>
+            </thead>
+            <tbody>
+            @foreach (var c in Model)
+            {
+                var waiting = isCustomer ? c.AwaitingResponse : c.AwaitingDecision;
+                <tr>
+                    <td>
+                        <a asp-action="Details" asp-route-id="@c.Id" class="mono">@c.RegistrationNumber</a>
+                        <div class="small">@c.ProjectName</div>
+                    </td>
+                    <td>
+                        <span class="badge @Badges.For(c.Status)">@c.Status.DisplayName()</span>
+                        @if (c.AwaitingSignature) { <span class="badge text-bg-warning">заключение на подписании</span> }
+                    </td>
+                    <td class="@(c.DueDate < DateOnly.FromDateTime(DateTime.Today) ? "text-danger fw-semibold" : "")">
+                        @(c.DueDate?.ToString("dd.MM.yyyy") ?? "—")
+                    </td>
+                    <td>@c.SectionsClosed / @c.SectionsTotal</td>
+                    @if (isExpert) { <td>@c.MySections</td> }
+                    <td>@if (waiting > 0) { <span class="badge text-bg-warning">@waiting</span> } else { <span class="text-muted">0</span> }</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+}

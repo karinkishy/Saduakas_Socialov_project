@@ -1,0 +1,34 @@
+@model List<Expertise.Domain.Audit.AuditEvent>
+@{
+    ViewData["Title"] = "Журнал аудита";
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="h3 mb-0">Журнал аудита</h1>
+    <form asp-action="Verify" method="post">
+        <button class="btn btn-outline-primary">Проверить целостность</button>
+    </form>
+</div>
+<p class="text-muted small">Последние 200 событий вашей организации. Каждая запись содержит хеш предыдущей — изменение любой записи обнаруживается проверкой.</p>
+
+<div class="table-responsive">
+    <table class="table table-sm small align-middle">
+        <thead>
+        <tr><th>№</th><th>Время</th><th>Пользователь</th><th>Действие</th><th>Объект</th><th>Подробности</th><th>Хеш</th></tr>
+        </thead>
+        <tbody>
+        @foreach (var e in Model)
+        {
+            <tr>
+                <td>@e.Id</td>
+                <td class="text-nowrap">@e.Timestamp.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")</td>
+                <td>@e.UserName</td>
+                <td class="mono">@e.Action</td>
+                <td class="mono">@e.EntityType</td>
+                <td>@e.Details</td>
+                <td class="mono" title="@e.Hash">@e.Hash[..10]…</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+</div>

@@ -1,0 +1,95 @@
+@{
+    var controller = ViewContext.RouteData.Values["controller"]?.ToString();
+    string Active(params string[] names) => names.Contains(controller) ? "active" : "";
+    var fullName = User.FindFirst(Expertise.Infrastructure.Identity.AppClaims.FullName)?.Value ?? "";
+    var initials = string.Concat(fullName.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(w => char.ToUpper(w[0])));
+}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#2a2766" />
+    <title>@ViewData["Title"] — НЦИС-КВЭ</title>
+    <script type="importmap"></script>
+    <link rel="stylesheet" href="~/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/Expertise.Web.styles.css" asp-append-version="true" />
+</head>
+<body>
+    <header>
+        <nav class="navbar navbar-expand-lg navbar-dark mb-4 app-navbar">
+            <div class="container">
+                <a class="navbar-brand" asp-controller="Home" asp-action="Index">
+                    <span class="brand-mark" aria-hidden="true">
+                        <svg viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M3 2.5h7l3 3v8H3z" /><path d="M10 2.5v3h3" /><path d="M5.5 9.5l1.7 1.7 3.3-3.4" />
+                        </svg>
+                    </span>
+                    <span>НЦИС-КВЭ<span class="brand-sub">экспертиза проектов</span></span>
+                </a>
+                @if (User.Identity?.IsAuthenticated == true)
+                {
+                    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target=".navbar-collapse"
+                            aria-label="Меню">
+                        <span class="navbar-toggler-icon"></span>
+                    </button>
+                    <div class="navbar-collapse collapse justify-content-between">
+                        <ul class="navbar-nav flex-grow-1 ms-lg-3 gap-lg-1">
+                            <li class="nav-item"><a class="nav-link @Active("Projects")" asp-controller="Projects" asp-action="Index">Проекты</a></li>
+                            <li class="nav-item"><a class="nav-link @Active("Cases")" asp-controller="Cases" asp-action="Index">Экспертные дела</a></li>
+                            @if (User.IsInRole(Roles.OrgAdmin) || User.IsInRole(Roles.GroupLead) || User.IsInRole(Roles.Auditor))
+                            {
+                                <li class="nav-item"><a class="nav-link @Active("Reports")" asp-controller="Reports" asp-action="Index">Отчёты</a></li>
+                            }
+                            @if (User.IsInRole(Roles.SystemAdmin))
+                            {
+                                <li class="nav-item"><a class="nav-link @Active("Chamber")" asp-controller="Chamber" asp-action="Index">Аналитика Палаты</a></li>
+                            }
+                            @if (User.IsInRole(Roles.OrgAdmin) || User.IsInRole(Roles.SystemAdmin))
+                            {
+                                <li class="nav-item"><a class="nav-link @Active("Admin")" asp-controller="Admin" asp-action="Index">Администрирование</a></li>
+                            }
+                            @if (User.IsInRole(Roles.Auditor) || User.IsInRole(Roles.OrgAdmin) || User.IsInRole(Roles.SystemAdmin))
+                            {
+                                <li class="nav-item"><a class="nav-link @Active("Audit")" asp-controller="Audit" asp-action="Index">Журнал аудита</a></li>
+                            }
+                            <li class="nav-item"><a class="nav-link @Active("Help")" asp-controller="Help" asp-action="Index">Справка</a></li>
+                        </ul>
+                        <form asp-controller="Account" asp-action="Logout" method="post" class="d-flex align-items-center gap-2">
+                            @await Component.InvokeAsync("NotificationBell")
+                            <a class="user-chip" asp-controller="Account" asp-action="Security" title="Пароль и ключ ЭЦП">
+                                <span class="avatar" aria-hidden="true">@initials</span><span class="d-lg-none d-xxl-inline">@fullName</span>
+                            </a>
+                            <button type="submit" class="btn btn-sm btn-outline-light">Выйти</button>
+                        </form>
+                    </div>
+                }
+            </div>
+        </nav>
+    </header>
+    <div class="container">
+        <main role="main" class="pb-3">
+            @if (TempData["Success"] is string ok)
+            {
+                <div class="alert alert-success">@ok</div>
+            }
+            @if (TempData["Error"] is string err)
+            {
+                <div class="alert alert-danger">@err</div>
+            }
+            @RenderBody()
+        </main>
+    </div>
+
+    <footer class="footer">
+        <div class="container small">
+            <span class="dot"></span>Учебный проект · Негосударственная цифровая ИС комплексной вневедомственной экспертизы
+        </div>
+    </footer>
+    <script src="~/lib/jquery/dist/jquery.min.js"></script>
+    <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="~/js/site.js" asp-append-version="true"></script>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

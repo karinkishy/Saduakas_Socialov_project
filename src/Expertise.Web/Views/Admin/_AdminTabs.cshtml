@@ -1,0 +1,32 @@
+@{
+    var action = ViewContext.RouteData.Values["action"]?.ToString();
+    string Active(string a) => a == action ? "active" : "";
+}
+<h1 class="h3 mb-3">Администрирование</h1>
+<ul class="nav nav-tabs mb-3">
+    <li class="nav-item"><a class="nav-link @Active("Index")" asp-action="Index">Сотрудники и роли</a></li>
+    @if (User.IsInRole(Roles.OrgAdmin))
+    {
+        <li class="nav-item"><a class="nav-link @Active("Conflicts")" asp-action="Conflicts">Конфликт интересов</a></li>
+    }
+    @if (User.IsInRole(Roles.SystemAdmin))
+    {
+        <li class="nav-item"><a class="nav-link @Active("Organizations")" asp-action="Organizations">Организации</a></li>
+    }
+</ul>
+
+@if (TempData["TempAccountPassword"] is string password)
+{
+    <div class="alert alert-warning">
+        <div class="fw-semibold mb-1">Временный пароль для @TempData["TempAccountName"] (@TempData["TempAccountEmail"])</div>
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <code class="fs-5 px-2 py-1 bg-white border rounded" id="temp-password">@password</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary"
+                    onclick="navigator.clipboard.writeText(document.getElementById('temp-password').textContent); this.textContent='Скопировано'">Копировать</button>
+        </div>
+        <div class="small mt-2">
+            Передайте пароль сотруднику лично. Он показывается <strong>один раз</strong> и нигде не хранится в открытом виде.
+            При первом входе система потребует сменить его.
+        </div>
+    </div>
+}

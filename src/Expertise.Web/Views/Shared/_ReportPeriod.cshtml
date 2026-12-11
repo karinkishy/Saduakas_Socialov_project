@@ -1,0 +1,23 @@
+@model Expertise.Infrastructure.Reports.ReportPeriod
+@{
+    var controller = ViewContext.RouteData.Values["controller"]?.ToString();
+}
+<form method="get" asp-controller="@controller" asp-action="Index" class="row g-2 align-items-end mb-3">
+    <div class="col-auto">
+        <label class="form-label small mb-0" for="from">Период с</label>
+        <input type="date" id="from" name="from" class="form-control form-control-sm" value="@Model.From?.ToString("yyyy-MM-dd")" />
+    </div>
+    <div class="col-auto">
+        <label class="form-label small mb-0" for="to">по</label>
+        <input type="date" id="to" name="to" class="form-control form-control-sm" value="@Model.To?.ToString("yyyy-MM-dd")" />
+    </div>
+    <div class="col-auto">
+        <button class="btn btn-sm btn-primary">Показать</button>
+        <a class="btn btn-sm btn-outline-secondary" asp-controller="@controller" asp-action="Index">Сбросить</a>
+    </div>
+    <div class="col-auto small text-muted">Показано @Model.Describe()</div>
+</form>
+@if (ViewData["PeriodWarning"] is string warning)
+{
+    <div class="alert alert-warning py-2 small">@warning</div>
+}

@@ -1,0 +1,20 @@
+@model RegisterConfirmViewModel
+@{
+    ViewData["Title"] = "Заявка отправлена";
+}
+
+<div class="row justify-content-center">
+    <div class="col-lg-6">
+        <div class="card card-body shadow-sm text-center py-5">
+            <div class="display-6 mb-2">📨</div>
+            <h1 class="h3">Заявка отправлена</h1>
+            <p class="text-muted mb-1">
+                @Model.Identity.FullName, ваша учётная запись в организации @Model.Plan.Organization?.Name создана.
+            </p>
+            <p class="text-muted">
+                Администратор организации получил уведомление и назначит вам роли. После этого войдите — по ЭЦП или по e-mail и паролю.
+            </p>
+            <div><a class="btn btn-primary" asp-action="Login">На страницу входа</a></div>
+        </div>
+    </div>
+</div>

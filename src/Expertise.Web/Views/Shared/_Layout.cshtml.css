@@ -1,0 +1,4 @@
+/* Оформление — в wwwroot/css/site.css (тема «Индиго»). */
+a.navbar-brand {
+  white-space: normal;
+}

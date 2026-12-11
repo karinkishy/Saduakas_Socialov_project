@@ -1,0 +1,85 @@
+@model IReadOnlyList<Expertise.Infrastructure.Eds.TestKey>
+@{
+    ViewData["Title"] = "Тестовые ключи ЭЦП";
+}
+
+<div class="page-head">
+    <div>
+        <div class="eyebrow">Режим разработки</div>
+        <h1 class="h3">Тестовые ключи ЭЦП</h1>
+    </div>
+    <a class="btn btn-outline-secondary btn-sm" asp-action="RootCertificate">Скачать корневой сертификат учебного УЦ</a>
+</div>
+
+<div class="alert alert-warning small">
+    Учебный удостоверяющий центр выпускает RSA-сертификаты в формате НУЦ РК (CN, SURNAME, SERIALNUMBER=IIN…, O, OU=BIN…).
+    Им доверяют только при <code>Eds:AllowTestCa = true</code> в режиме разработки; на рабочем сервере страница недоступна.
+    Ключ можно скачать как <strong>.p12</strong> (пароль <code>@Expertise.Infrastructure.Eds.EdsTestCa.PfxPassword</code>) и выбрать в настоящем NCALayer,
+    или подписать запрос встроенным эмулятором.
+</div>
+
+<div class="card mb-4">
+    <div class="card-body p-0 table-responsive">
+        <table class="table table-sm align-middle mb-0">
+            <thead><tr><th>Ключ</th><th>Владелец</th><th>ИИН</th><th>Организация</th><th>Тип</th><th></th></tr></thead>
+            <tbody>
+            @foreach (var k in Model)
+            {
+                <tr>
+                    <td class="fw-semibold">@k.Label</td>
+                    <td>@k.FullName @if (k.Email is not null) { <div class="small text-muted">@k.Email</div> }</td>
+                    <td class="mono">@k.Iin</td>
+                    <td class="small">@(k.Organization ?? "—") @if (k.Bin is not null) { <div class="mono text-muted">БИН @k.Bin</div> }</td>
+                    <td><span class="badge @(k.AuthKey ? "text-bg-primary" : "text-bg-warning")">@(k.AuthKey ? "AUTH" : "SIGN")</span></td>
+                    <td class="text-end text-nowrap">
+                        <a class="btn btn-sm btn-outline-secondary" asp-action="Download" asp-route-id="@k.Id">.p12</a>
+                        <form asp-action="Delete" asp-route-id="@k.Id" method="post" class="d-inline">
+                            <button class="btn btn-sm btn-outline-danger">Удалить</button>
+                        </form>
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><strong>Выпустить тестовый ключ</strong></div>
+    <div class="card-body">
+        <form asp-action="Create" method="post" class="row g-2 align-items-end">
+            <div class="col-md-5">
+                <label class="form-label small mb-0" for="fullName">ФИО (Фамилия Имя Отчество)</label>
+                <input id="fullName" name="fullName" class="form-control form-control-sm" required />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small mb-0" for="iin">ИИН</label>
+                <input id="iin" name="iin" class="form-control form-control-sm mono" maxlength="12" placeholder="пусто — сгенерировать" />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small mb-0" for="email">E-mail в сертификате</label>
+                <input id="email" name="email" type="email" class="form-control form-control-sm" />
+            </div>
+            <div class="col-md-5">
+                <label class="form-label small mb-0" for="organization">Организация</label>
+                <input id="organization" name="organization" class="form-control form-control-sm" placeholder="пусто — физическое лицо" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small mb-0" for="bin">БИН</label>
+                <input id="bin" name="bin" class="form-control form-control-sm mono" maxlength="12" />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small mb-0" for="label">Подпись в списке</label>
+                <input id="label" name="label" class="form-control form-control-sm" />
+            </div>
+            <div class="col-12 d-flex align-items-center gap-3">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" name="authKey" value="true" id="authKey" checked />
+                    <input type="hidden" name="authKey" value="false" />
+                    <label class="form-check-label small" for="authKey">Ключ аутентификации (AUTH). Без галочки — ключ подписи, вход им отклоняется.</label>
+                </div>
+                <button class="btn btn-sm btn-primary ms-auto">Выпустить</button>
+            </div>
+        </form>
+    </div>
+</div>

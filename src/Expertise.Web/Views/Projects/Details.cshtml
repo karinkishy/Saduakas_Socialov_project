@@ -1,0 +1,138 @@
+@model Project
+@inject ICurrentUser CurrentUser
+@{
+    ViewData["Title"] = Model.RegistrationNumber;
+    var isCustomer = User.IsInRole(Roles.Customer) && Model.CustomerOrganizationId == CurrentUser.OrganizationId;
+    var isExpertManager = (User.IsInRole(Roles.GroupLead) || User.IsInRole(Roles.OrgAdmin))
+                          && Model.ExpertOrganizationId == CurrentUser.OrganizationId;
+}
+
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+    <div>
+        <div class="mono text-muted">@Model.RegistrationNumber</div>
+        <h1 class="h3 mb-1">@Model.Name</h1>
+        <span class="badge @Badges.For(Model.Status)">@Model.Status.DisplayName()</span>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        @if (isCustomer && Model.CanEditPackage)
+        {
+            <form asp-action="Submit" asp-route-id="@Model.Id" method="post">
+                <button class="btn btn-primary">Подать на экспертизу</button>
+            </form>
+        }
+        @if (isExpertManager && Model.Status == ProjectStatus.Submitted)
+        {
+            <form asp-action="Accept" asp-route-id="@Model.Id" method="post">
+                <button class="btn btn-success">Принять в экспертизу</button>
+            </form>
+            <button class="btn btn-outline-warning" data-bs-toggle="collapse" data-bs-target="#returnForm">Вернуть на доукомплектование</button>
+        }
+    </div>
+</div>
+
+@if (isExpertManager && Model.Status == ProjectStatus.Submitted)
+{
+    <form id="returnForm" asp-action="Return" asp-route-id="@Model.Id" method="post" class="collapse card card-body mb-3">
+        <label class="form-label" for="reason">Причина возврата</label>
+        <textarea id="reason" name="reason" class="form-control mb-2" rows="2" required></textarea>
+        <div><button class="btn btn-warning">Вернуть</button></div>
+    </form>
+}
+
+@if (Model.Status == ProjectStatus.ReturnedForCompletion && Model.ReturnReason is not null)
+{
+    <div class="alert alert-warning"><strong>Причина возврата:</strong> @Model.ReturnReason</div>
+}
+
+<div class="row g-4">
+    <div class="col-lg-5">
+        <div class="card">
+            <div class="card-header">Карточка проекта</div>
+            <dl class="card-body row mb-0 small">
+                <dt class="col-5">Местоположение</dt><dd class="col-7">@Model.ObjectAddress</dd>
+                <dt class="col-5">Стадия</dt><dd class="col-7">@Model.Stage.DisplayName()</dd>
+                <dt class="col-5">Вид экспертизы</dt><dd class="col-7">@Model.ExpertiseType.DisplayName()</dd>
+                <dt class="col-5">Заказчик</dt><dd class="col-7">@Model.CustomerOrganization?.Name</dd>
+                <dt class="col-5">Проектировщик</dt><dd class="col-7">@(Model.DesignerName ?? "—")</dd>
+                <dt class="col-5">Экспертная организация</dt><dd class="col-7">@Model.ExpertOrganization?.Name</dd>
+                <dt class="col-5">Создан</dt><dd class="col-7">@Model.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</dd>
+                <dt class="col-5">Подан</dt><dd class="col-7">@(Model.SubmittedAt?.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ?? "—")</dd>
+                <dt class="col-5">Системный ID</dt><dd class="col-7 mono">@Model.Id</dd>
+            </dl>
+        </div>
+
+        @if (Model.Case is { } expertCase)
+        {
+            <div class="card mt-4">
+                <div class="card-header d-flex justify-content-between">
+                    <span>Экспертное дело</span>
+                    <span class="badge text-bg-info">@expertCase.Status.DisplayName()</span>
+                </div>
+                <ul class="list-group list-group-flush small">
+                    @foreach (var s in expertCase.Sections.OrderBy(s => s.Code))
+                    {
+                        <li class="list-group-item d-flex justify-content-between">
+                            <span><strong>@s.Code</strong> @s.Name</span>
+                            <span class="badge @Badges.For(s.Status)">@s.Status.DisplayName()</span>
+                        </li>
+                    }
+                </ul>
+                <div class="card-footer">
+                    <a asp-controller="Cases" asp-action="Details" asp-route-id="@expertCase.Id" class="btn btn-sm btn-primary">Открыть экспертное дело</a>
+                </div>
+            </div>
+        }
+    </div>
+
+    <div class="col-lg-7">
+        <div class="card">
+            <div class="card-header">Пакет документов</div>
+            <div class="card-body">
+                @if (Model.Documents.Count == 0)
+                {
+                    <p class="text-muted small mb-0">Документы ещё не загружены.</p>
+                }
+                @foreach (var doc in Model.Documents.OrderBy(d => d.Title))
+                {
+                    <div class="mb-3">
+                        <div class="fw-semibold">@doc.Title</div>
+                        <table class="table table-sm small mb-1">
+                            <thead><tr><th>Версия</th><th>Файл</th><th>Размер</th><th>SHA-256</th><th>Загружен</th></tr></thead>
+                            <tbody>
+                            @foreach (var v in doc.Versions.OrderByDescending(v => v.VersionNumber))
+                            {
+                                <tr>
+                                    <td>v@(v.VersionNumber)</td>
+                                    <td><a asp-action="Download" asp-route-versionId="@v.Id">@v.OriginalFileName</a></td>
+                                    <td>@(v.SizeBytes < 1024 ? $"{v.SizeBytes} Б" : $"{v.SizeBytes / 1024.0:F1} КБ")</td>
+                                    <td class="mono" title="@v.Sha256">@v.Sha256[..12]…</td>
+                                    <td>@v.UploadedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</td>
+                                </tr>
+                            }
+                            </tbody>
+                        </table>
+                        @if (isCustomer && Model.CanEditPackage)
+                        {
+                            <form asp-action="Upload" asp-route-id="@Model.Id" method="post" enctype="multipart/form-data" class="d-flex gap-2">
+                                <input type="hidden" name="documentId" value="@doc.Id" />
+                                <input type="file" name="file" class="form-control form-control-sm" required />
+                                <button class="btn btn-sm btn-outline-primary text-nowrap">Новая версия</button>
+                            </form>
+                        }
+                    </div>
+                }
+            </div>
+            @if (isCustomer && Model.CanEditPackage)
+            {
+                <div class="card-footer">
+                    <form asp-action="Upload" asp-route-id="@Model.Id" method="post" enctype="multipart/form-data" class="row g-2">
+                        <div class="col-md-5"><input name="title" class="form-control form-control-sm" placeholder="Название документа (необязательно)" /></div>
+                        <div class="col-md-5"><input type="file" name="file" class="form-control form-control-sm" required /></div>
+                        <div class="col-md-2"><button class="btn btn-sm btn-primary w-100">Загрузить</button></div>
+                    </form>
+                    <div class="form-text">Форматы: PDF, DOCX, XLSX, DWG, ZIP, JPG, PNG, TXT. Файл проверяется на формат, размер и «антивирусом».</div>
+                </div>
+            }
+        </div>
+    </div>
+</div>

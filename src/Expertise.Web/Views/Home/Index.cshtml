@@ -1,0 +1,35 @@
+@model DashboardViewModel
+@{
+    ViewData["Title"] = "Главная";
+}
+
+<div class="hero-card">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+        <div>
+            <h1 class="h3">Здравствуйте, @Model.FullName</h1>
+            <div class="text-muted">@Model.OrganizationName</div>
+            <div class="mt-2">@foreach (var r in Model.Roles) { <span class="role-chip">@r</span> }</div>
+        </div>
+        <a class="btn btn-light" asp-controller="Projects" asp-action="Index">Реестр проектов →</a>
+    </div>
+</div>
+
+<h2 class="h5 mb-3">Проекты вашей организации</h2>
+<div class="row g-3 mb-4">
+    @foreach (var status in Enum.GetValues<ProjectStatus>())
+    {
+        <div class="col-6 col-md-3">
+            <div class="card stat-card h-100">
+                <div class="card-body">
+                    <div class="display-6 mb-1">@(Model.ProjectsByStatus.GetValueOrDefault(status))</div>
+                    <span class="badge @Badges.For(status)">@status.DisplayName()</span>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+<div class="alert alert-light border small">
+    Вы видите только проекты, в которых ваша организация участвует как экспертная организация или как заказчик.
+    Изоляция обеспечивается глобальными фильтрами EF Core в <code>AppDbContext</code>, а не проверками в каждом контроллере.
+</div>

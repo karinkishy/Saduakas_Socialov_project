@@ -1,0 +1,80 @@
+@model AdminConflictsViewModel
+@{
+    ViewData["Title"] = "Конфликт интересов";
+}
+
+<partial name="_AdminTabs" />
+
+<p class="text-muted small">
+    Правило связывает эксперта вашей организации с организацией-заказчиком. <strong>Запрет</strong> не даст назначить
+    эксперта на разделы проектов этого заказчика; <strong>предупреждение</strong> позволит назначить, но покажет причину
+    и запишет её в журнал аудита.
+</p>
+
+<div class="card mb-4">
+    <div class="card-body p-0 table-responsive">
+        @if (Model.Rules.Count == 0)
+        {
+            <p class="text-muted small m-3">Правил пока нет.</p>
+        }
+        else
+        {
+            <table class="table table-sm align-middle mb-0">
+                <thead><tr><th>Эксперт</th><th>Заказчик</th><th>Тип</th><th>Основание</th><th>Добавлено</th><th></th></tr></thead>
+                <tbody>
+                @foreach (var r in Model.Rules)
+                {
+                    <tr>
+                        <td>@r.ExpertName</td>
+                        <td>@r.CustomerName</td>
+                        <td>@(r.IsBlocking ? "⛔ запрет" : "⚠ предупреждение")</td>
+                        <td class="small">@r.Reason</td>
+                        <td class="small text-nowrap">@r.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy")</td>
+                        <td class="text-end">
+                            <form asp-action="DeleteConflict" asp-route-ruleId="@r.Id" method="post"
+                                  onsubmit="return confirm('Удалить правило? Эксперта снова можно будет назначать на проекты этого заказчика.')">
+                                <button class="btn btn-sm btn-outline-danger">Удалить</button>
+                            </form>
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        }
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><strong>Добавить правило</strong></div>
+    <div class="card-body">
+        <form asp-action="AddConflict" method="post" class="row g-2 align-items-end">
+            <div class="col-md-4">
+                <label class="form-label small mb-0" for="expert">Эксперт</label>
+                <select id="expert" name="expertUserId" class="form-select form-select-sm" required>
+                    <option value="">— выберите —</option>
+                    @foreach (var e in Model.Experts) { <option value="@e.Id">@e.Name</option> }
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small mb-0" for="customer">Организация-заказчик</label>
+                <select id="customer" name="customerOrganizationId" class="form-select form-select-sm" required>
+                    <option value="">— выберите —</option>
+                    @foreach (var c in Model.Customers) { <option value="@c.Id">@c.Name</option> }
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small mb-0" for="kind">Тип</label>
+                <select id="kind" name="isBlocking" class="form-select form-select-sm">
+                    <option value="true">⛔ запрет назначения</option>
+                    <option value="false">⚠ только предупреждение</option>
+                </select>
+            </div>
+            <div class="col-12">
+                <label class="form-label small mb-0" for="reason">Основание</label>
+                <input id="reason" name="reason" class="form-control form-control-sm" required maxlength="500"
+                       placeholder="Например: работал в организации заказчика менее 3 лет назад" />
+            </div>
+            <div class="col-12"><button class="btn btn-sm btn-primary">Добавить правило</button></div>
+        </form>
+    </div>
+</div>

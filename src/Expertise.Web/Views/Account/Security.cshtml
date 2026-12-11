@@ -1,0 +1,65 @@
+@model Expertise.Infrastructure.Identity.AppUser
+@{
+    ViewData["Title"] = "Безопасность";
+}
+
+<div class="page-head">
+    <div>
+        <div class="eyebrow">Профиль</div>
+        <h1 class="h3">Безопасность входа</h1>
+    </div>
+</div>
+
+<div class="row g-3">
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header"><strong>Ключ ЭЦП (NCALayer)</strong></div>
+            <div class="card-body">
+                @if (Model.Iin is { } iin)
+                {
+                    <p class="mb-2"><span class="badge text-bg-success">Привязан</span></p>
+                    <p class="small mb-3">
+                        Ключ с ИИН <span class="mono">@Expertise.Infrastructure.Eds.KzIdNumber.Mask(iin)</span>.
+                        На странице входа нажмите «Войти с ЭЦП» — пароль не понадобится.
+                    </p>
+                    <div class="d-flex flex-wrap gap-2">
+                        <form asp-action="BindEds" method="post" data-eds-purpose="bind">
+                            <input type="hidden" name="signedXml" />
+                            <button type="button" class="btn btn-sm btn-outline-primary" data-eds-sign>Привязать новый ключ</button>
+                            <div data-eds-status></div>
+                        </form>
+                        <form asp-action="UnbindEds" method="post" onsubmit="return confirm('Отвязать ключ ЭЦП? Входить можно будет только по паролю.')">
+                            <button class="btn btn-sm btn-outline-danger">Отвязать</button>
+                        </form>
+                    </div>
+                }
+                else
+                {
+                    <p class="mb-2"><span class="badge text-bg-secondary">Не привязан</span></p>
+                    <p class="small mb-3">
+                        Привяжите ключ сотрудника вашей организации (БИН в сертификате должен совпадать с БИН организации),
+                        чтобы входить по ЭЦП без пароля.
+                    </p>
+                    <form asp-action="BindEds" method="post" data-eds-purpose="bind">
+                        <input type="hidden" name="signedXml" />
+                        <button type="button" class="btn btn-primary" data-eds-sign>Привязать ключ ЭЦП</button>
+                        <div data-eds-status></div>
+                    </form>
+                }
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header"><strong>Пароль</strong></div>
+            <div class="card-body">
+                <p class="small">Вход по e-mail <strong>@Model.Email</strong> и паролю.</p>
+                <a class="btn btn-outline-secondary" asp-action="ChangePassword">Сменить пароль</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+@section Scripts {
+    <partial name="_EdsSign" />
+}

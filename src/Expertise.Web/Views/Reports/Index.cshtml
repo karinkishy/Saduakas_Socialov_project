@@ -1,0 +1,214 @@
+@using Expertise.Infrastructure.Reports
+@using Expertise.Domain.Conclusions
+@using Expertise.Domain.Remarks
+@model OrganizationReport
+@{
+    ViewData["Title"] = "Отчёты";
+    var s = Model.Statuses;
+    var f = Model.Failures;
+    var from = Model.Period.From?.ToString("yyyy-MM-dd");
+    var to = Model.Period.To?.ToString("yyyy-MM-dd");
+}
+
+<div class="d-flex flex-wrap align-items-baseline gap-3 mb-2">
+    <h1 class="h3 mb-0">Отчёты организации</h1>
+    <span class="text-muted small">на @Model.Today.ToString("dd.MM.yyyy")</span>
+</div>
+
+<partial name="_ReportPeriod" model="Model.Period" />
+
+<div class="row g-3 mb-4">
+    <div class="col-6 col-lg-3">
+        <div class="card stat-card h-100"><div class="card-body">
+            <div class="display-6 @(Model.Overdue.Count > 0 ? "text-danger" : "")">@Model.Overdue.Count</div>
+            <div class="small text-muted">просроченных сроков сейчас</div>
+        </div></div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="card stat-card h-100"><div class="card-body">
+            <div class="display-6">@Model.Workload.Sum(w => w.ActiveSections)</div>
+            <div class="small text-muted">разделов в работе у @Model.Workload.Count(w => w.ActiveSections > 0) экспертов</div>
+        </div></div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="card stat-card h-100"><div class="card-body">
+            <div class="display-6">@(s.AverageDaysToSign?.ToString("0.#") ?? "—")</div>
+            <div class="small text-muted">дней в среднем от приёма до подписания</div>
+        </div></div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="card stat-card h-100"><div class="card-body">
+            <div class="display-6 @(f.PortalFailed > 0 ? "text-danger" : "")">@f.FailedAttempts</div>
+            <div class="small text-muted">неудачных попыток обмена с Порталом</div>
+        </div></div>
+    </div>
+</div>
+
+@* ---------- Сроки ---------- *@
+<div class="card mb-4" id="deadlines">
+    <div class="card-header d-flex align-items-center">
+        <strong>Сроки и просрочки</strong>
+        <span class="small text-muted ms-2">текущее состояние, без учёта периода</span>
+        <a class="ms-auto btn btn-sm btn-outline-secondary" asp-action="Export" asp-route-kind="deadlines" asp-route-from="@from" asp-route-to="@to">CSV</a>
+    </div>
+    <div class="card-body p-0 table-responsive">
+        @if (Model.Overdue.Count == 0 && Model.DueSoon.Count == 0)
+        {
+            <p class="text-muted small m-3">Просроченных и близких сроков нет.</p>
+        }
+        else
+        {
+            <table class="table table-sm mb-0 align-middle">
+                <thead><tr><th>Тип</th><th>Дело</th><th>Что</th><th>Ответственный</th><th>Срок</th><th></th></tr></thead>
+                <tbody>
+                @foreach (var i in Model.Overdue)
+                {
+                    <tr class="table-danger">
+                        <td>@i.Kind</td>
+                        <td><a asp-controller="Cases" asp-action="Details" asp-route-id="@i.CaseId">@i.RegistrationNumber</a></td>
+                        <td>@i.What</td>
+                        <td>@i.Responsible</td>
+                        <td>@i.DueDate.ToString("dd.MM.yyyy")</td>
+                        <td class="fw-semibold text-danger text-nowrap">просрочено на @i.DaysLate дн.</td>
+                    </tr>
+                }
+                @foreach (var i in Model.DueSoon)
+                {
+                    <tr>
+                        <td>@i.Kind</td>
+                        <td><a asp-controller="Cases" asp-action="Details" asp-route-id="@i.CaseId">@i.RegistrationNumber</a></td>
+                        <td>@i.What</td>
+                        <td>@i.Responsible</td>
+                        <td>@i.DueDate.ToString("dd.MM.yyyy")</td>
+                        <td class="text-warning-emphasis text-nowrap">@(i.DaysLate == 0 ? "сегодня" : $"осталось {-i.DaysLate} дн.")</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        }
+    </div>
+</div>
+
+@* ---------- Нагрузка ---------- *@
+<div class="card mb-4" id="workload">
+    <div class="card-header d-flex align-items-center">
+        <strong>Нагрузка экспертов</strong>
+        <a class="ms-auto btn btn-sm btn-outline-secondary" asp-action="Export" asp-route-kind="workload" asp-route-from="@from" asp-route-to="@to">CSV</a>
+    </div>
+    <div class="card-body p-0 table-responsive">
+        @{ var maxActive = Math.Max(1, Model.Workload.Select(w => w.ActiveSections).DefaultIfEmpty(0).Max()); }
+        <table class="table table-sm mb-0 align-middle">
+            <thead><tr><th>Эксперт</th><th style="width:30%">Разделов в работе</th><th>Закрыто</th><th>Просрочено</th><th>Выдано замечаний</th><th>Открытых</th><th>Критических</th></tr></thead>
+            <tbody>
+            @foreach (var w in Model.Workload)
+            {
+                <tr>
+                    <td>@w.Name</td>
+                    <td>
+                        <div class="d-flex align-items-center gap-2">
+                            <div class="progress flex-grow-1" style="height:8px" role="img" aria-label="@w.ActiveSections разделов">
+                                <div class="progress-bar" style="width:@(100 * w.ActiveSections / maxActive)%"></div>
+                            </div>
+                            <span class="small">@w.ActiveSections</span>
+                        </div>
+                    </td>
+                    <td>@w.ClosedSections</td>
+                    <td class="@(w.OverdueSections > 0 ? "text-danger fw-semibold" : "")">@w.OverdueSections</td>
+                    <td>@w.RemarksIssued</td>
+                    <td>@w.OpenRemarks</td>
+                    <td>@w.CriticalRemarks</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@* ---------- Статусы ---------- *@
+<div class="card mb-4" id="statuses">
+    <div class="card-header d-flex align-items-center">
+        <strong>Статусы и результаты</strong>
+        <span class="small text-muted ms-2">дела, принятые @Model.Period.Describe()</span>
+        <a class="ms-auto btn btn-sm btn-outline-secondary" asp-action="Export" asp-route-kind="statuses" asp-route-from="@from" asp-route-to="@to">CSV</a>
+    </div>
+    <div class="card-body">
+        <div class="row g-4">
+            <div class="col-md-6">
+                <h3 class="h6">Экспертные дела (@s.CasesTotal)</h3>
+                @foreach (var status in Enum.GetValues<CaseStatus>())
+                {
+                    var n = s.CasesByStatus.GetValueOrDefault(status);
+                    <div class="d-flex align-items-center gap-2 mb-1 small">
+                        <span class="badge @Badges.For(status)" style="width:13rem">@status.DisplayName()</span>
+                        <div class="progress flex-grow-1" style="height:8px" role="img" aria-label="@n">
+                            <div class="progress-bar bg-secondary" style="width:@(s.CasesTotal == 0 ? 0 : 100 * n / s.CasesTotal)%"></div>
+                        </div>
+                        <span style="width:2rem" class="text-end">@n</span>
+                    </div>
+                }
+                <h3 class="h6 mt-3">Проекты</h3>
+                <div class="d-flex flex-wrap gap-2 small">
+                    @foreach (var status in Enum.GetValues<ProjectStatus>())
+                    {
+                        <span class="badge @Badges.For(status)">@status.DisplayName(): @s.ProjectsByStatus.GetValueOrDefault(status)</span>
+                    }
+                </div>
+            </div>
+            <div class="col-md-6">
+                <table class="table table-sm small mb-0">
+                    <tbody>
+                    <tr><th>Подписано заключений</th><td>@s.SignedTotal</td></tr>
+                    <tr><th>Средний срок до подписания</th><td>@(s.AverageDaysToSign is { } d ? $"{d:0.#} дн." : "—")</td></tr>
+                    <tr><th>Подписано в срок / с опозданием</th><td>@s.SignedOnTime / <span class="@(s.SignedLate > 0 ? "text-danger" : "")">@s.SignedLate</span></td></tr>
+                    @foreach (var result in Enum.GetValues<ConclusionResult>())
+                    {
+                        <tr><th>Результат: @result.DisplayName()</th><td>@s.Results.GetValueOrDefault(result)</td></tr>
+                    }
+                    @foreach (var category in Enum.GetValues<RemarkCategory>())
+                    {
+                        <tr><th>Замечаний «@category.DisplayName()»</th><td>@s.RemarksByCategory.GetValueOrDefault(category)</td></tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+@* ---------- Сбои ---------- *@
+<div class="card mb-4" id="failures">
+    <div class="card-header d-flex align-items-center">
+        <strong>Технические сбои</strong>
+        <span class="small text-muted ms-2">@Model.Period.Describe()</span>
+        <a class="ms-auto btn btn-sm btn-outline-secondary" asp-action="Export" asp-route-kind="failures" asp-route-from="@from" asp-route-to="@to">CSV</a>
+    </div>
+    <div class="card-body">
+        <div class="d-flex flex-wrap gap-3 small mb-3">
+            <span>Сообщений в Портал: доставлено <strong>@f.PortalDelivered</strong></span>
+            <span>в очереди <strong>@f.PortalPending</strong></span>
+            <span class="@(f.PortalFailed > 0 ? "text-danger fw-semibold" : "")">с ошибкой <strong>@f.PortalFailed</strong></span>
+            <span>в среднем попыток до доставки: <strong>@(f.AverageAttemptsToDeliver?.ToString("0.#") ?? "—")</strong></span>
+        </div>
+        @if (f.Items.Count == 0)
+        {
+            <p class="text-muted small mb-0">Сбоев за период нет.</p>
+        }
+        else
+        {
+            <div class="table-responsive"><table class="table table-sm small mb-0">
+                <thead><tr><th>Время</th><th>Источник</th><th>Дело</th><th>Ошибка</th></tr></thead>
+                <tbody>
+                @foreach (var i in f.Items)
+                {
+                    <tr>
+                        <td class="text-nowrap">@i.At.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")</td>
+                        <td>@i.Source</td>
+                        <td>@(i.RegistrationNumber ?? "—")</td>
+                        <td>@i.Error</td>
+                    </tr>
+                }
+                </tbody>
+            </table></div>
+        }
+    </div>
+</div>

@@ -1,0 +1,74 @@
+@model RegisterConfirmViewModel
+@{
+    ViewData["Title"] = "Регистрация по ЭЦП";
+    var id = Model.Identity;
+}
+
+<div class="row justify-content-center">
+    <div class="col-lg-8">
+        <div class="eyebrow mb-1">Шаг 2 из 2</div>
+        <h1 class="h3 mb-3">Проверьте данные из сертификата</h1>
+
+        <div class="card mb-3">
+            <div class="card-body">
+                <div class="d-flex align-items-start gap-3">
+                    <span class="avatar flex-none" style="width:2.6rem;height:2.6rem;font-size:.9rem">
+                        @string.Concat(id.FullName.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(w => w[0]))
+                    </span>
+                    <div class="flex-grow-1">
+                        <div class="h5 mb-0">@id.FullName</div>
+                        <div class="small text-muted">ИИН <span class="mono">@id.Iin</span></div>
+                    </div>
+                    <span class="badge text-bg-success">Подпись проверена</span>
+                </div>
+                <dl class="row small mb-0 mt-3">
+                    <dt class="col-sm-4 text-muted fw-normal">Организация</dt>
+                    <dd class="col-sm-8">@(id.OrganizationName ?? "—")</dd>
+                    <dt class="col-sm-4 text-muted fw-normal">БИН</dt>
+                    <dd class="col-sm-8 mono">@(id.Bin ?? "— (ключ физического лица)")</dd>
+                    <dt class="col-sm-4 text-muted fw-normal">Сертификат</dt>
+                    <dd class="col-sm-8"><span class="mono">№ @id.CertificateSerial</span>, действует до @id.NotAfter.ToLocalTime().ToString("dd.MM.yyyy")</dd>
+                </dl>
+            </div>
+        </div>
+
+        <div class="alert @(Model.Plan.CanRegister ? "alert-primary" : "alert-warning") small">@Model.Plan.Description</div>
+
+        @if (Model.Plan.CanRegister)
+        {
+            <form asp-action="RegisterComplete" method="post" class="card card-body shadow-sm">
+                <input type="hidden" asp-for="Ticket" />
+                <div asp-validation-summary="ModelOnly" class="text-danger small"></div>
+                <div class="mb-3">
+                    <label asp-for="Email" class="form-label"></label>
+                    <input asp-for="Email" class="form-control" autocomplete="username" />
+                    <span asp-validation-for="Email" class="text-danger small"></span>
+                </div>
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label asp-for="Password" class="form-label"></label>
+                        <input asp-for="Password" class="form-control" autocomplete="new-password" />
+                        <span asp-validation-for="Password" class="text-danger small"></span>
+                    </div>
+                    <div class="col-md-6">
+                        <label asp-for="ConfirmPassword" class="form-label"></label>
+                        <input asp-for="ConfirmPassword" class="form-control" autocomplete="new-password" />
+                        <span asp-validation-for="ConfirmPassword" class="text-danger small"></span>
+                    </div>
+                </div>
+                <div class="form-text mb-3">Пароль нужен для входа без ключа: не короче 6 символов, заглавная и строчная латинские буквы, цифра и спецсимвол.</div>
+                <button class="btn btn-primary">Зарегистрироваться</button>
+            </form>
+        }
+        else
+        {
+            <a class="btn btn-primary" asp-action="@(Model.Plan.Kind == Expertise.Infrastructure.Eds.EdsRegistrationKind.AlreadyRegistered ? "Login" : "Register")">
+                @(Model.Plan.Kind == Expertise.Infrastructure.Eds.EdsRegistrationKind.AlreadyRegistered ? "Перейти ко входу" : "Выбрать другой ключ")
+            </a>
+        }
+    </div>
+</div>
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+}

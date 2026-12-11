@@ -1,0 +1,140 @@
+@using Expertise.Infrastructure.Reports
+@using Expertise.Domain.Conclusions
+@using Expertise.Domain.Remarks
+@model ChamberReport
+@{
+    ViewData["Title"] = "Аналитика Палаты";
+    var from = Model.Period.From?.ToString("yyyy-MM-dd");
+    var to = Model.Period.To?.ToString("yyyy-MM-dd");
+    var maxMonth = Math.Max(1, Model.ByMonth.Select(m => Math.Max(m.Accepted, m.Signed)).DefaultIfEmpty(0).Max());
+}
+
+<h1 class="h3 mb-1">Аналитика Палаты</h1>
+<p class="text-muted small mb-3">
+    Сводные показатели по всем экспертным организациям — членам Палаты.
+    Данные обезличены: нет наименований объектов, адресов, заказчиков, ФИО экспертов и текстов документов.
+</p>
+
+<partial name="_ReportPeriod" model="Model.Period" />
+
+<div class="row g-3 mb-4">
+    <div class="col-6 col-lg-3">
+        <div class="card stat-card h-100"><div class="card-body">
+            <div class="display-6">@Model.CasesTotal</div>
+            <div class="small text-muted">экспертных дел в @Model.Organizations организациях</div>
+        </div></div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="card stat-card h-100"><div class="card-body">
+            <div class="display-6">@(Model.AverageDaysToSign?.ToString("0.#") ?? "—")</div>
+            <div class="small text-muted">дней в среднем до подписания</div>
+        </div></div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="card stat-card h-100"><div class="card-body">
+            <div class="display-6">@(Model.OnTimeShare?.ToString("P0") ?? "—")</div>
+            <div class="small text-muted">заключений подписано в срок</div>
+        </div></div>
+    </div>
+    <div class="col-6 col-lg-3">
+        <div class="card stat-card h-100"><div class="card-body">
+            <div class="display-6">
+                @Model.Results.GetValueOrDefault(ConclusionResult.Positive) / @Model.Results.GetValueOrDefault(ConclusionResult.Negative)
+            </div>
+            <div class="small text-muted">положительных / отрицательных заключений</div>
+        </div></div>
+    </div>
+</div>
+
+<div class="card mb-4">
+    <div class="card-header d-flex align-items-center">
+        <strong>По организациям</strong>
+        <a class="ms-auto btn btn-sm btn-outline-secondary" asp-action="Export" asp-route-from="@from" asp-route-to="@to">CSV</a>
+    </div>
+    <div class="card-body p-0 table-responsive">
+        <table class="table table-sm small mb-0 align-middle">
+            <thead>
+            <tr>
+                <th>Организация</th><th>Дел</th><th>В работе</th><th>Подписано</th><th>Просрочено</th>
+                <th>Ср. срок, дн.</th><th>Полож. / отриц.</th><th>Экспертов</th><th>Разделов на эксперта</th>
+                <th>Замечаний на дело</th><th>Сбоев обмена с Порталом</th>
+            </tr>
+            </thead>
+            <tbody>
+            @foreach (var o in Model.ByOrganization)
+            {
+                <tr>
+                    <td>@o.Organization</td>
+                    <td>@o.Cases</td>
+                    <td>@o.Active</td>
+                    <td>@o.Signed</td>
+                    <td class="@(o.Overdue > 0 ? "text-danger fw-semibold" : "")">@o.Overdue</td>
+                    <td>@(o.AverageDaysToSign?.ToString("0.#") ?? "—")</td>
+                    <td>@o.Positive / @o.Negative</td>
+                    <td>@o.Experts</td>
+                    <td>@(o.ActiveSectionsPerExpert?.ToString("0.#") ?? "—")</td>
+                    <td>@(o.RemarksPerCase?.ToString("0.#") ?? "—")</td>
+                    <td class="@(o.PortalFailures > 0 ? "text-warning-emphasis" : "")">@o.PortalFailures</td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="row g-4 mb-4">
+    <div class="col-md-6">
+        <div class="card h-100">
+            <div class="card-header"><strong>Дела по статусам</strong></div>
+            <div class="card-body">
+                @foreach (var status in Enum.GetValues<CaseStatus>())
+                {
+                    var n = Model.CasesByStatus.GetValueOrDefault(status);
+                    <div class="d-flex align-items-center gap-2 mb-1 small">
+                        <span class="badge @Badges.For(status)" style="width:13rem">@status.DisplayName()</span>
+                        <div class="progress flex-grow-1" style="height:8px" role="img" aria-label="@n">
+                            <div class="progress-bar bg-secondary" style="width:@(Model.CasesTotal == 0 ? 0 : 100 * n / Model.CasesTotal)%"></div>
+                        </div>
+                        <span style="width:2rem" class="text-end">@n</span>
+                    </div>
+                }
+                <h3 class="h6 mt-3">Замечания по категориям</h3>
+                <div class="d-flex flex-wrap gap-2 small">
+                    @foreach (var category in Enum.GetValues<RemarkCategory>())
+                    {
+                        <span class="badge @Badges.For(category)">@category.DisplayName(): @Model.RemarksByCategory.GetValueOrDefault(category)</span>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card h-100">
+            <div class="card-header"><strong>По месяцам</strong> <span class="small text-muted">принято в экспертизу / подписано</span></div>
+            <div class="card-body">
+                @if (Model.ByMonth.Count == 0)
+                {
+                    <p class="text-muted small mb-0">Нет данных за период.</p>
+                }
+                @foreach (var m in Model.ByMonth)
+                {
+                    <div class="small mb-2">
+                        <div class="fw-semibold">@m.Month</div>
+                        <div class="d-flex align-items-center gap-2">
+                            <span style="width:6rem" class="text-muted">принято @m.Accepted</span>
+                            <div class="progress flex-grow-1" style="height:8px" role="img" aria-label="принято @m.Accepted">
+                                <div class="progress-bar" style="width:@(100 * m.Accepted / maxMonth)%"></div>
+                            </div>
+                        </div>
+                        <div class="d-flex align-items-center gap-2">
+                            <span style="width:6rem" class="text-muted">подписано @m.Signed</span>
+                            <div class="progress flex-grow-1" style="height:8px" role="img" aria-label="подписано @m.Signed">
+                                <div class="progress-bar bg-success" style="width:@(100 * m.Signed / maxMonth)%"></div>
+                            </div>
+                        </div>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+</div>

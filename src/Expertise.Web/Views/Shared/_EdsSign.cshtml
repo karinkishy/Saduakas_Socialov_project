@@ -1,0 +1,35 @@
+@inject Microsoft.AspNetCore.Hosting.IWebHostEnvironment Env
+@inject Microsoft.Extensions.Options.IOptions<Expertise.Infrastructure.Eds.EdsOptions> EdsOptions
+@{
+    var dev = Expertise.Web.Controllers.DevEdsController.IsEnabled(Env, EdsOptions.Value);
+}
+@* Подключается один раз на странице с кнопками [data-eds-sign]. *@
+@if (dev)
+{
+    <div class="modal fade" id="eds-dev-modal" tabindex="-1" aria-labelledby="eds-dev-title" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title h5" id="eds-dev-title">Выбор ключа ЭЦП</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
+                </div>
+                <div class="modal-body">
+                    <button type="button" class="btn btn-primary w-100 mb-3" data-eds-use-ncalayer>
+                        Подписать в NCALayer (настоящий ключ)
+                    </button>
+                    <div class="eyebrow mb-1">Режим разработки · тестовые ключи учебного УЦ</div>
+                    <p class="small text-muted mb-2">
+                        Эмулятор подписывает запрос так же, как NCALayer, — сервер проверяет подпись тем же кодом.
+                    </p>
+                    <div class="list-group" data-eds-keys></div>
+                </div>
+                <div class="modal-footer justify-content-between">
+                    <a class="small" asp-controller="DevEds" asp-action="Index" target="_blank">Управление тестовыми ключами ↗</a>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Отмена</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+<script>window.EDS_DEV = @(dev ? "true" : "false");</script>
+<script src="~/js/ncalayer.js" asp-append-version="true"></script>

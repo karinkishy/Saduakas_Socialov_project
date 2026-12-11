@@ -1,0 +1,49 @@
+@{
+    ViewData["Title"] = "Регистрация по ЭЦП";
+}
+
+<div class="auth-wrap">
+    <div class="auth-hero">
+        <span class="brand-mark mb-4" aria-hidden="true">
+            <svg viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2.5" y="6.5" width="11" height="7.5" rx="1.5" /><path d="M5 6.5V4.8a3 3 0 0 1 6 0v1.7" /><path d="M8 9.5v1.8" />
+            </svg>
+        </span>
+        <h1>Регистрация по ключу ЭЦП</h1>
+        <p>ФИО, ИИН и организацию система возьмёт из вашего сертификата НУЦ РК — вводить их вручную не нужно.</p>
+        <ul class="auth-features">
+            <li><span>①</span>Запустите NCALayer и вставьте токен или подготовьте файл ключа AUTH_RSA256 / AUTH_GOST</li>
+            <li><span>②</span>Нажмите «Выбрать ключ» и введите пароль ключа в окне NCALayer</li>
+            <li><span>③</span>Проверьте данные из сертификата, укажите e-mail и пароль</li>
+        </ul>
+    </div>
+
+    <div class="auth-form">
+        <div class="eyebrow mb-1">Шаг 1 из 2</div>
+        <h2 class="h3 mb-3">Подпишите запрос ключом</h2>
+        @if (!ViewData.ModelState.IsValid)
+        {
+            <div asp-validation-summary="ModelOnly" class="alert alert-danger small mb-3"></div>
+        }
+
+        <form asp-action="Register" method="post" data-eds-purpose="register">
+            <input type="hidden" name="signedXml" />
+            <button type="button" class="btn btn-primary w-100" data-eds-sign>Выбрать ключ ЭЦП</button>
+            <div data-eds-status class="small mt-2 text-muted"></div>
+        </form>
+
+        <div class="small text-muted mt-4">
+            <div class="fw-semibold text-body mb-1">Кто может зарегистрироваться</div>
+            <ul class="ps-3 mb-0">
+                <li>Сотрудник организации-заказчика — сразу; если организации ещё нет, она будет создана.</li>
+                <li>Сотрудник экспертной организации — после одобрения её администратором.</li>
+                <li>Нужен ключ юридического лица (с БИН). Ключ физического лица не подходит.</li>
+            </ul>
+        </div>
+        <p class="small mt-3 mb-0"><a asp-action="Login">← Уже есть учётная запись? Войти</a></p>
+    </div>
+</div>
+
+@section Scripts {
+    <partial name="_EdsSign" />
+}

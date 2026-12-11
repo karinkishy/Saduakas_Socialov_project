@@ -1,0 +1,82 @@
+@using Expertise.Domain.Organizations
+@using Expertise.Infrastructure.Admin
+@model List<OrganizationRow>
+@{
+    ViewData["Title"] = "Организации";
+}
+
+<partial name="_AdminTabs" />
+
+<p class="text-muted small">
+    Реестр организаций системы. Палата регистрирует экспертные организации и заказчиков и создаёт для них первого пользователя:
+    для экспертной организации — администратора, который дальше сам ведёт своих сотрудников; для заказчика — пользователя-заказчика.
+</p>
+
+<div class="card mb-4">
+    <div class="card-body p-0 table-responsive">
+        <table class="table table-sm align-middle mb-0">
+            <thead><tr><th>Организация</th><th>Тип</th><th>БИН</th><th>Пользователей</th><th>Зарегистрирована</th><th class="text-end"></th></tr></thead>
+            <tbody>
+            @foreach (var o in Model)
+            {
+                <tr>
+                    <td>@o.Name</td>
+                    <td class="small">@o.Type.DisplayName()</td>
+                    <td class="mono">@o.Bin</td>
+                    <td>@o.ActiveUsers @if (o.Users > o.ActiveUsers) { <span class="small text-muted">(+@(o.Users - o.ActiveUsers) забл.)</span> }</td>
+                    <td class="small">@o.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy")</td>
+                    <td class="text-end">
+                        @if (o.Type != OrganizationType.Chamber)
+                        {
+                            <details class="d-inline-block text-start">
+                                <summary class="btn btn-sm btn-outline-secondary">
+                                    + @(o.Type == OrganizationType.ExpertOrganization ? "администратор" : "пользователь")
+                                </summary>
+                                <form asp-action="AddOrganizationUser" asp-route-organizationId="@o.Id" method="post"
+                                      class="card card-body shadow-sm mt-1 small" style="min-width:18rem">
+                                    <input name="fullName" class="form-control form-control-sm mb-1" placeholder="ФИО" required />
+                                    <input name="email" type="email" class="form-control form-control-sm mb-2" placeholder="E-mail" required />
+                                    <button class="btn btn-sm btn-primary">Создать с ролью «@Roles.DisplayName(OrganizationAdminService.PrimaryRole(o.Type))»</button>
+                                </form>
+                            </details>
+                        }
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><strong>Зарегистрировать организацию</strong></div>
+    <div class="card-body">
+        <form asp-action="CreateOrganization" method="post" class="row g-2 align-items-end">
+            <div class="col-md-5">
+                <label class="form-label small mb-0" for="name">Наименование</label>
+                <input id="name" name="name" class="form-control form-control-sm" required maxlength="300" placeholder="ТОО «…»" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small mb-0" for="bin">БИН</label>
+                <input id="bin" name="bin" class="form-control form-control-sm mono" required pattern="\d{12}" maxlength="12"
+                       title="12 цифр" inputmode="numeric" />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small mb-0" for="type">Тип</label>
+                <select id="type" name="type" class="form-select form-select-sm">
+                    <option value="@OrganizationType.ExpertOrganization">@OrganizationType.ExpertOrganization.DisplayName()</option>
+                    <option value="@OrganizationType.Customer">@OrganizationType.Customer.DisplayName()</option>
+                </select>
+            </div>
+            <div class="col-md-5">
+                <label class="form-label small mb-0" for="adminFullName">ФИО первого пользователя</label>
+                <input id="adminFullName" name="adminFullName" class="form-control form-control-sm" required />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small mb-0" for="adminEmail">E-mail первого пользователя</label>
+                <input id="adminEmail" name="adminEmail" type="email" class="form-control form-control-sm" required />
+            </div>
+            <div class="col-md-3"><button class="btn btn-sm btn-primary w-100">Зарегистрировать</button></div>
+        </form>
+    </div>
+</div>
