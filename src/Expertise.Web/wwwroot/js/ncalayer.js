@@ -6,6 +6,7 @@
 
     const NCALAYER_URL = 'wss://127.0.0.1:13579/';
     const AUTH_OID = '1.3.6.1.5.5.7.3.2'; // ключ аутентификации (AUTH_…)
+    const SIGN_OID = '1.3.6.1.5.5.7.3.4'; // ключ подписи документов (RSA256_… / GOSTKNCA_…)
 
     class EdsError extends Error {
         constructor(message, unavailable) {
@@ -82,8 +83,44 @@
         throw new EdsError('NCALayer: ' + (details || 'ошибка подписи'));
     }
 
+    // Подпись документа: открепленная CMS (PKCS#7) над байтами файла (Base64), ключом ПОДПИСИ.
+    async function signCmsNcaLayer(base64) {
+        const r = await call({
+            module: 'kz.gov.pki.knca.basics',
+            method: 'sign',
+            args: {
+                allowedStorages: null,
+                format: 'cms',
+                data: base64,
+                signingParams: { decode: true, encapsulate: false, digested: false },
+                signerParams: { extKeyUsageOids: [SIGN_OID] },
+                locale: 'ru'
+            }
+        });
+        if (r.status === true) {
+            const result = r.body && r.body.result;
+            return Array.isArray(result) ? result[0] : result;
+        }
+        const details = String(r.details || r.message || '');
+        if (isCancel(details) || isCancel(r.code)) throw new EdsError('Подписание отменено.');
+        if (r.status === undefined || /module|not found|не найден|unknown/i.test(details)) {
+            // Старые версии NCALayer: CAdES без вложенных данных.
+            const legacy = await call({
+                module: 'kz.gov.pki.knca.commonUtils',
+                method: 'createCAdESFromBase64',
+                args: ['PKCS12', 'SIGNATURE', base64, false]
+            });
+            if (String(legacy.code) === '200') return legacy.responseObject;
+            if (isCancel(legacy.message)) throw new EdsError('Подписание отменено.');
+            throw new EdsError('NCALayer: ' + (legacy.message || 'ошибка подписи'));
+        }
+        throw new EdsError('NCALayer: ' + (details || 'ошибка подписи'));
+    }
+
     // Режим разработки: выбор между настоящим NCALayer и тестовыми ключами учебного УЦ.
-    function signInDevMode(xml) {
+    // kind: 'xml' — вход/регистрация (ключ аутентификации), 'cms' — подпись документа (ключ подписи).
+    function signInDevMode(payload, kind) {
+        kind = kind || 'xml';
         return new Promise((resolve, reject) => {
             const modalEl = document.getElementById('eds-dev-modal');
             const list = modalEl.querySelector('[data-eds-keys]');
@@ -95,7 +132,7 @@
             modalEl.querySelector('[data-eds-use-ncalayer]').onclick = () => {
                 settled = true;
                 modal.hide();
-                signXmlNcaLayer(xml).then(resolve, reject);
+                (kind === 'cms' ? signCmsNcaLayer(payload) : signXmlNcaLayer(payload)).then(resolve, reject);
             };
 
             list.innerHTML = '<div class="small text-muted p-2">Загрузка ключей…</div>';
@@ -109,6 +146,8 @@
                         list.innerHTML = '<div class="small text-muted p-2">Тестовых ключей нет.</div>';
                         return;
                     }
+                    // Для документа подходят ключи ПОДПИСИ — показываем их первыми.
+                    keys.sort((a, b) => (kind === 'cms' ? (a.authKey - b.authKey) : (b.authKey - a.authKey)));
                     for (const k of keys) {
                         const b = document.createElement('button');
                         b.type = 'button';
@@ -118,17 +157,21 @@
                         title.textContent = k.label;
                         const sub = document.createElement('div');
                         sub.className = 'small text-muted';
-                        sub.textContent = `${k.fullName} · ИИН ${k.iin} · ` + (k.bin ? `БИН ${k.bin}` : 'без БИН');
+                        sub.textContent = `${k.fullName} · ИИН ${k.iin} · ` + (k.bin ? `БИН ${k.bin}` : 'без БИН') +
+                            (k.authKey ? ' · ключ ВХОДА (AUTH)' : ' · ключ ПОДПИСИ (RSA256)');
                         b.append(title, sub);
                         b.onclick = async () => {
                             b.disabled = true;
-                            const r = await fetch('/DevEds/Sign', {
+                            const r = await fetch(kind === 'cms' ? '/DevEds/SignCms' : '/DevEds/Sign', {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ keyId: k.id, xml })
+                                body: JSON.stringify(kind === 'cms' ? { keyId: k.id, data: payload } : { keyId: k.id, xml: payload })
                             });
-                            if (!r.ok) settle(reject, new EdsError('Эмулятор не смог подписать запрос.'));
-                            else settle(resolve, (await r.json()).signedXml);
+                            if (!r.ok) settle(reject, new EdsError('Эмулятор не смог подписать данные.'));
+                            else {
+                                const json = await r.json();
+                                settle(resolve, kind === 'cms' ? json.cms : json.signedXml);
+                            }
                         };
                         list.append(b);
                     }
@@ -141,8 +184,39 @@
         const r = await fetch('/Account/EdsChallenge?purpose=' + encodeURIComponent(purpose), { cache: 'no-store' });
         if (!r.ok) throw new EdsError('Не удалось получить запрос на подпись.');
         const { xml } = await r.json();
-        return window.EDS_DEV ? signInDevMode(xml) : signXmlNcaLayer(xml);
+        return window.EDS_DEV ? signInDevMode(xml, 'xml') : signXmlNcaLayer(xml);
     }
+
+    // Кнопка [data-eds-cms] в форме [data-eds-cms-form]: получить подлинник документа, подписать CMS и отправить.
+    document.addEventListener('click', async e => {
+        const btn = e.target.closest('[data-eds-cms]');
+        if (!btn) return;
+        const form = btn.closest('form');
+        const status = form.querySelector('[data-eds-status]');
+        const show = (text, cls) => {
+            if (!status) return;
+            status.textContent = text;
+            status.className = 'small mt-2 ' + (cls || 'text-muted');
+        };
+        btn.disabled = true;
+        show('Получаем документ…');
+        try {
+            const r = await fetch(form.dataset.edsSource, { cache: 'no-store' });
+            if (!r.ok) throw new EdsError('Не удалось получить документ для подписи.');
+            const { data, sha256 } = await r.json();
+            show('Выберите ключ ПОДПИСИ и введите пароль в окне NCALayer…');
+            const cms = window.EDS_DEV ? await signInDevMode(data, 'cms') : await signCmsNcaLayer(data);
+            form.querySelector('input[name=cms]').value = cms;
+            form.querySelector('input[name=sha256]').value = sha256;
+            show('Подпись получена, проверяем…');
+            form.submit();
+        } catch (err) {
+            btn.disabled = false;
+            show(err.unavailable
+                ? 'NCALayer не запущен. Установите его с сайта pki.gov.kz, запустите и обновите страницу.'
+                : (err.message || 'Ошибка подписи.'), 'text-danger');
+        }
+    });
 
     // Кнопка [data-eds-sign] внутри формы с data-eds-purpose: подписать вызов и отправить форму.
     document.addEventListener('click', async e => {

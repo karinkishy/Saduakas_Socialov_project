@@ -1,0 +1,72 @@
+@model SupportListViewModel
+@using Expertise.Infrastructure.Chat
+@{
+    ViewData["Title"] = Model.IsAgent ? "Обращения" : "Техподдержка";
+    string Tab(TicketScope s) => Model.Scope == s ? "active" : "";
+}
+<div class="page-head">
+    <div>
+        <div class="eyebrow">@(Model.IsAgent ? "Рабочее место техподдержки" : "Техническая поддержка")</div>
+        <h1 class="h3 mb-0">@(Model.IsAgent ? "Обращения пользователей" : "Мои обращения")</h1>
+    </div>
+    @if (!Model.IsAgent)
+    {
+        <a class="btn btn-primary" asp-action="Create">Новое обращение</a>
+    }
+</div>
+
+@if (Model.IsAgent)
+{
+    <ul class="nav nav-pills mb-3 gap-1">
+        <li class="nav-item"><a class="nav-link @Tab(TicketScope.Open)" asp-route-scope="Open">Открытые</a></li>
+        <li class="nav-item"><a class="nav-link @Tab(TicketScope.New)" asp-route-scope="New">Новые</a></li>
+        <li class="nav-item"><a class="nav-link @Tab(TicketScope.AssignedToMe)" asp-route-scope="AssignedToMe">Мои в работе</a></li>
+        <li class="nav-item"><a class="nav-link @Tab(TicketScope.Closed)" asp-route-scope="Closed">Закрытые</a></li>
+    </ul>
+}
+
+@if (Model.Tickets.Count == 0)
+{
+    <div class="card"><div class="card-body text-muted">
+        @(Model.IsAgent ? "Обращений в этом списке нет." : "Вы ещё не обращались в поддержку. Если что-то не работает — создайте обращение, специалист ответит в чате.")
+    </div></div>
+}
+else
+{
+    <div class="card">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>Номер</th><th>Тема</th><th>Категория</th>
+                        @if (Model.IsAgent) { <th>Пользователь</th><th>Исполнитель</th> }
+                        <th>Статус</th><th>Обновлено</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var t in Model.Tickets)
+                    {
+                        <tr class="@(t.Unread > 0 ? "fw-semibold" : "")">
+                            <td class="mono text-nowrap"><a asp-action="Ticket" asp-route-id="@t.Id">@t.Number</a></td>
+                            <td>
+                                <a asp-action="Ticket" asp-route-id="@t.Id" class="text-reset">@t.Subject</a>
+                                @if (t.Unread > 0)
+                                {
+                                    <span class="badge rounded-pill bell-badge ms-1">@t.Unread</span>
+                                }
+                            </td>
+                            <td class="small">@t.Category.DisplayName()</td>
+                            @if (Model.IsAgent)
+                            {
+                                <td class="small">@t.RequesterName<div class="text-muted">@t.RequesterOrganization</div></td>
+                                <td class="small">@(t.AssigneeName ?? "—")</td>
+                            }
+                            <td><span class="badge @Badges.For(t.Status)">@t.Status.DisplayName()</span></td>
+                            <td class="small text-nowrap">@t.LastMessageAt.ToLocalTime().ToString("dd.MM HH:mm")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}

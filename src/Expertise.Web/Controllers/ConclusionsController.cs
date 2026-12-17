@@ -5,6 +5,7 @@ using Expertise.Domain.Common;
 using Expertise.Domain.Conclusions;
 using Expertise.Infrastructure.Audit;
 using Expertise.Infrastructure.Conclusions;
+using Expertise.Infrastructure.Eds;
 using Expertise.Infrastructure.Identity;
 using Expertise.Infrastructure.Notifications;
 using Expertise.Web.Security;
@@ -24,6 +25,7 @@ public class ConclusionsController(
     ICurrentUser currentUser,
     IAuditService audit,
     SignatureService signatures,
+    Expertise.Infrastructure.Eds.EdsDocumentVerifier edsVerifier,
     UserManager<AppUser> userManager,
     SignInManager<AppUser> signInManager,
     Notifier notify,
@@ -128,7 +130,7 @@ public class ConclusionsController(
         var signed = await signatures.SignAsync(user.Id, k.ContentSnapshot
             ?? throw new DomainException("Заключение не направлено на подписание."));
 
-        var completed = k.AddSignature(new Signature
+        var signature = new Signature
         {
             SignerUserId = user.Id,
             SignerName = user.FullName,
@@ -138,8 +140,80 @@ public class ConclusionsController(
             PublicKeyPem = signed.PublicKeyPem,
             KeyThumbprint = signed.Thumbprint,
             SignedAt = Now
-        }, Now);
+        };
+        return await CompleteSignatureAsync(c, k, role, signature, $"{Roles.DisplayName(role)}; учебный ключ {signed.Thumbprint}");
+    });
 
+    /// <summary>Снимок заключения (UTF-8) для подписи в NCALayer.</summary>
+    [Authorize(Roles = Signers)]
+    [HttpGet]
+    public async Task<IActionResult> SignData(Guid conclusionId)
+    {
+        var (c, k) = await FindAsync(conclusionId);
+        if (c is null || k?.ContentSnapshot is null || !IsExpertOrgOf(c))
+            return NotFound();
+        Response.Headers.CacheControl = "no-store";
+        return Json(new { data = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(k.ContentSnapshot)), sha256 = k.ContentSha256 });
+    }
+
+    /// <summary>
+    /// Подпись заключения настоящей ЭЦП: CMS из NCALayer над байтами снимка. Ключ ПОДПИСИ сотрудника
+    /// экспертной организации (БИН совпадает); если к учётной записи привязан ключ — тот же ИИН.
+    /// </summary>
+    [Authorize(Roles = Signers)]
+    [HttpPost, ValidateAntiForgeryToken]
+    [RequestSizeLimit(4 * 1024 * 1024)]
+    public Task<IActionResult> SignEds(Guid conclusionId, string? cms, string? sha256) => OnConclusion(conclusionId, async (c, k) =>
+    {
+        if (!IsExpertOrgOf(c)) return Deny;
+        var role = SignerRole(c) ?? throw new DomainException("Подписать может руководитель этой экспертной группы или подписант организации.");
+        if (k.ContentSnapshot is null || sha256 != k.ContentSha256)
+            throw new DomainException("Содержимое заключения изменилось. Обновите страницу и подпишите заново.");
+
+        var check = await edsVerifier.VerifyDetachedAsync(cms, System.Text.Encoding.UTF8.GetBytes(k.ContentSnapshot));
+        if (!check.Ok)
+        {
+            await audit.RecordAsync("Conclusion.SignFailed", nameof(Conclusion), k.Id.ToString(), "ЭЦП: " + check.Error);
+            throw new DomainException(check.Error!);
+        }
+        var signer = check.Signer!;
+        var bin = await db.Organizations.Where(o => o.Id == c.ExpertOrganizationId).Select(o => o.Bin).FirstAsync();
+        if (signer.Identity.Bin != bin)
+            throw new DomainException($"Нужен ключ сотрудника экспертной организации (БИН {bin}), а выбран ключ " +
+                                      (signer.Identity.Bin is null ? "физического лица." : $"с БИН {signer.Identity.Bin}."));
+        var user = await userManager.FindByIdAsync(currentUser.UserId!.ToString()!) ?? throw new DomainException("Пользователь не найден.");
+        if (user.Iin is not null && user.Iin != signer.Identity.Iin)
+            throw new DomainException("ИИН в сертификате не совпадает с привязанным к вашей учётной записи.");
+
+        var signature = new Signature
+        {
+            Method = SignatureMethod.Eds,
+            SignerUserId = user.Id,
+            SignerName = signer.Identity.FullName,
+            SignerRole = role,
+            SignerIin = signer.Identity.Iin,
+            CertificateSerial = signer.CertificateSerial,
+            CertificateIssuer = signer.CertificateIssuer,
+            SignedSha256 = k.ContentSha256!,
+            CmsBase64 = cms!.Trim(),
+            SignatureBase64 = "",
+            PublicKeyPem = signer.CertificatePem,
+            KeyThumbprint = signer.CertificateSerial,
+            SignedAt = Now
+        };
+        return await CompleteSignatureAsync(c, k, role, signature,
+            $"{Roles.DisplayName(role)}; ЭЦП, ИИН {KzIdNumber.Mask(signer.Identity.Iin)}, сертификат {signer.CertificateSerial}");
+    });
+
+    private string? SignerRole(ExpertCase c) =>
+        currentUser.IsInRole(Roles.GroupLead) && c.GroupLeadUserId == currentUser.UserId ? Roles.GroupLead
+        : currentUser.IsInRole(Roles.Signer) ? Roles.Signer
+        : null;
+
+    private async Task<(string, Guid, string?, string)> CompleteSignatureAsync(ExpertCase c, Conclusion k, string role,
+        Signature signature, string auditDetails)
+    {
+        var completed = k.AddSignature(signature, Now);
         if (completed)
         {
             c.CompleteSigning();
@@ -158,11 +232,11 @@ public class ConclusionsController(
                 $"Подписант подписал заключение {c.Project!.RegistrationNumber} — нужна ваша подпись",
                 null, Notifier.CaseLink(c.Id, "conclusion"));
 
-        return Ok("Conclusion.Sign", k, $"{Roles.DisplayName(role)}; ключ {signed.Thumbprint}",
+        return Ok("Conclusion.Sign", k, auditDetails,
             completed
                 ? "Подпись поставлена. Собраны все обязательные подписи — заключение подписано."
                 : "Подпись поставлена. Ожидается подпись второго подписанта.");
-    });
+    }
 
     [HttpPost, ValidateAntiForgeryToken]
     public Task<IActionResult> Verify(Guid conclusionId) => OnConclusion(conclusionId, async (c, k) =>
@@ -230,13 +304,18 @@ public class ConclusionsController(
         var package = new
         {
             format = "НЦИС-КВЭ/ПодписанныйПакет/1.0",
-            algorithm = "RSA PKCS#1 v1.5 + SHA-256 над UTF-8 байтами поля content",
+            algorithm = "учебная: RSA PKCS#1 v1.5 + SHA-256; ЭЦП: CMS (PKCS#7) открепленная — над UTF-8 байтами поля content",
             contentSha256 = k.ContentSha256,
             content = k.ContentSnapshot,
             signatures = k.Signatures.OrderBy(s => s.SignedAt).Select(s => new
             {
                 signer = s.SignerName,
                 role = Roles.DisplayName(s.SignerRole),
+                method = s.Method.ToString(),
+                iin = s.SignerIin,
+                certificateSerial = s.CertificateSerial,
+                certificateIssuer = s.CertificateIssuer,
+                cmsBase64 = s.CmsBase64,
                 signedAtUtc = s.SignedAt,
                 keyThumbprint = s.KeyThumbprint,
                 publicKeyPem = s.PublicKeyPem,

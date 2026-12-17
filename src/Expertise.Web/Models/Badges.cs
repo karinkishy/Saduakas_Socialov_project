@@ -1,4 +1,6 @@
 using Expertise.Domain.Cases;
+using Expertise.Domain.Chat;
+using Expertise.Domain.Contracts;
 using Expertise.Domain.Conclusions;
 using Expertise.Domain.Integration;
 using Expertise.Domain.Projects;
@@ -71,5 +73,20 @@ public static class Badges
         PortalMessageStatus.Delivered => "text-bg-success",
         PortalMessageStatus.Failed => "text-bg-danger",
         _ => "text-bg-light"
+    };
+
+    public static string For(SupportStatus s) => s switch
+    {
+        SupportStatus.New => "text-bg-warning",
+        SupportStatus.InProgress => "text-bg-primary",
+        SupportStatus.Resolved => "text-bg-success",
+        _ => "text-bg-secondary"
+    };
+
+    public static string For(ContractStatus s) => s switch
+    {
+        ContractStatus.Draft => "text-bg-secondary",
+        ContractStatus.OnSigning => "text-bg-warning",
+        _ => "text-bg-success"
     };
 }

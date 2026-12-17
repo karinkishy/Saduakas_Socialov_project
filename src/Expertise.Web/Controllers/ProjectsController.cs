@@ -46,6 +46,8 @@ public class ProjectsController(
             return NotFound(); // чужой проект для пользователя просто «не существует»
 
         await audit.RecordAsync("Project.View", nameof(Project), id.ToString());
+        ViewBag.ContractStatus = await db.Contracts.Where(c => c.ProjectId == id)
+            .Select(c => (Expertise.Domain.Contracts.ContractStatus?)c.Status).FirstOrDefaultAsync();
         return View(project);
     }
 

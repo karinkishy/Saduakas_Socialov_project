@@ -5,6 +5,8 @@ using Expertise.Domain.Conclusions;
 using Expertise.Domain.Documents;
 using Expertise.Domain.Integration;
 using Expertise.Domain.Notifications;
+using Expertise.Domain.Chat;
+using Expertise.Domain.Contracts;
 using Expertise.Domain.Organizations;
 using Expertise.Domain.Projects;
 using Expertise.Domain.Remarks;
@@ -28,6 +30,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUser c
     /// <summary>Текущий пользователь — для фильтра уведомлений: каждый видит только свои.</summary>
     private Guid? CurrentUserId => currentUser.UserId;
 
+    /// <summary>Специалист поддержки видит все обращения (но не чаты проектов).</summary>
+    private bool IsSupportAgent => currentUser.IsInRole(Expertise.Domain.Common.Roles.Support);
+
     public DbSet<Organization> Organizations => Set<Organization>();
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<DocumentFile> DocumentFiles => Set<DocumentFile>();
@@ -44,6 +49,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUser c
     public DbSet<PortalAttempt> PortalAttempts => Set<PortalAttempt>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
     public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<Conversation> Conversations => Set<Conversation>();
+    public DbSet<Contract> Contracts => Set<Contract>();
+    public DbSet<ContractSignature> ContractSignatures => Set<ContractSignature>();
+    public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
+    public DbSet<ChatAttachment> ChatAttachments => Set<ChatAttachment>();
+    public DbSet<ChatReadMark> ChatReadMarks => Set<ChatReadMark>();
     public DbSet<UserSigningKey> UserSigningKeys => Set<UserSigningKey>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder builder)
@@ -180,6 +191,78 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUser c
             e.HasIndex(n => new { n.UserId, n.DedupKey }).IsUnique().HasFilter("\"DedupKey\" IS NOT NULL");
         });
 
+        b.Entity<Conversation>(e =>
+        {
+            e.Property(c => c.Subject).HasMaxLength(300);
+            e.Property(c => c.Number).HasMaxLength(20);
+            e.HasOne(c => c.Project).WithMany().HasForeignKey(c => c.ProjectId).OnDelete(DeleteBehavior.Restrict);
+            // Один чат на проект; номер обращения уникален.
+            e.HasIndex(c => c.ProjectId).IsUnique().HasFilter("\"ProjectId\" IS NOT NULL");
+            e.HasIndex(c => c.Number).IsUnique().HasFilter("\"Number\" IS NOT NULL");
+            e.HasIndex(c => new { c.Kind, c.Status });
+            e.HasMany(c => c.Messages).WithOne(m => m.Conversation).HasForeignKey(m => m.ConversationId);
+        });
+
+        b.Entity<ChatMessage>(e =>
+        {
+            e.Property(m => m.AuthorName).HasMaxLength(200);
+            e.Property(m => m.AuthorOrganization).HasMaxLength(300);
+            e.Property(m => m.Text).HasMaxLength(Conversation.MaxTextLength);
+            e.HasIndex(m => new { m.ConversationId, m.CreatedAt });
+            e.HasMany(m => m.Attachments).WithOne(a => a.Message).HasForeignKey(a => a.MessageId);
+        });
+
+        b.Entity<ChatAttachment>(e =>
+        {
+            e.Property(a => a.FileName).HasMaxLength(255);
+            e.Property(a => a.ContentType).HasMaxLength(100);
+            e.Property(a => a.Sha256).HasMaxLength(64);
+            e.Property(a => a.StoragePath).HasMaxLength(200);
+        });
+
+        b.Entity<ChatReadMark>(e => e.HasKey(r => new { r.ConversationId, r.UserId }));
+
+        b.Entity<Contract>(e =>
+        {
+            e.Property(c => c.Number).HasMaxLength(60);
+            e.Property(c => c.CityRu).HasMaxLength(100);
+            e.Property(c => c.CityKk).HasMaxLength(100);
+            e.Property(c => c.Amount).HasPrecision(18, 2);
+            e.Property(c => c.FileSha256).HasMaxLength(64);
+            e.Property(c => c.FileStoragePath).HasMaxLength(200);
+            e.Property(c => c.LastReturnReason).HasMaxLength(1000);
+            e.HasOne(c => c.Project).WithMany().HasForeignKey(c => c.ProjectId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(c => c.ProjectId).IsUnique(); // один договор на проект
+            foreach (var nav in new[] { nameof(Contract.Executor), nameof(Contract.Customer) })
+                e.OwnsOne(typeof(ContractParty), nav, o =>
+                {
+                    foreach (var prop in new[] { nameof(ContractParty.NameRu), nameof(ContractParty.NameKk), nameof(ContractParty.AddressRu),
+                                 nameof(ContractParty.AddressKk), nameof(ContractParty.BankName), nameof(ContractParty.RepresentedByRu) })
+                        o.Property(prop).HasMaxLength(500);
+                    foreach (var prop in new[] { nameof(ContractParty.HeadPositionRu), nameof(ContractParty.HeadPositionKk),
+                                 nameof(ContractParty.HeadName), nameof(ContractParty.PowerOfAttorneyNumber), nameof(ContractParty.Email) })
+                        o.Property(prop).HasMaxLength(200);
+                    o.Property(nameof(ContractParty.Bin)).HasMaxLength(12);
+                    o.Property(nameof(ContractParty.Iik)).HasMaxLength(34);
+                    o.Property(nameof(ContractParty.Bik)).HasMaxLength(11);
+                    o.Property(nameof(ContractParty.Phone)).HasMaxLength(50);
+                });
+            e.HasMany(c => c.Signatures).WithOne(s => s.Contract).HasForeignKey(s => s.ContractId);
+        });
+
+        b.Entity<ContractSignature>(e =>
+        {
+            e.Property(s => s.SignerName).HasMaxLength(300);
+            e.Property(s => s.SignerIin).HasMaxLength(12);
+            e.Property(s => s.OrganizationName).HasMaxLength(500);
+            e.Property(s => s.OrganizationBin).HasMaxLength(12);
+            e.Property(s => s.CertificateSerial).HasMaxLength(100);
+            e.Property(s => s.CertificateIssuer).HasMaxLength(300);
+            e.Property(s => s.KeyAlgorithm).HasMaxLength(100);
+            e.Property(s => s.SignedSha256).HasMaxLength(64);
+            e.HasIndex(s => new { s.ContractId, s.Party }).IsUnique();
+        });
+
         b.Entity<AuditEvent>(e =>
         {
             e.Property(a => a.Action).HasMaxLength(100);
@@ -218,6 +301,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUser c
         ScopeToOrganization<Remark>(b);
         ScopeToOrganization<Conclusion>(b);
         ScopeToOrganization<PortalMessage>(b);
+        ScopeToOrganization<Contract>(b);
+        b.Entity<ContractSignature>().HasQueryFilter(s =>
+            s.Contract!.ExpertOrganizationId == CurrentOrganizationId || s.Contract!.CustomerOrganizationId == CurrentOrganizationId);
 
         // Дочерние сущности фильтруются через родителя.
         b.Entity<FileVersion>().HasQueryFilter(v =>
@@ -240,6 +326,22 @@ public class AppDbContext(DbContextOptions<AppDbContext> options, ICurrentUser c
 
         b.Entity<AuditEvent>().HasQueryFilter(a => a.OrganizationId == CurrentOrganizationId);
         b.Entity<Notification>().HasQueryFilter(n => n.UserId == CurrentUserId);
+
+        // Чат проекта видят только две организации проекта; обращение в поддержку — его автор
+        // и специалисты поддержки. Сообщения и вложения фильтруются через переписку.
+        b.Entity<Conversation>().HasQueryFilter(c =>
+            (c.Kind == ConversationKind.Project &&
+             (c.ExpertOrganizationId == CurrentOrganizationId || c.CustomerOrganizationId == CurrentOrganizationId)) ||
+            (c.Kind == ConversationKind.Support && (c.CreatedByUserId == CurrentUserId || IsSupportAgent)));
+        b.Entity<ChatMessage>().HasQueryFilter(m =>
+            (m.Conversation!.Kind == ConversationKind.Project &&
+             (m.Conversation.ExpertOrganizationId == CurrentOrganizationId || m.Conversation.CustomerOrganizationId == CurrentOrganizationId)) ||
+            (m.Conversation!.Kind == ConversationKind.Support && (m.Conversation.CreatedByUserId == CurrentUserId || IsSupportAgent)));
+        b.Entity<ChatAttachment>().HasQueryFilter(a =>
+            (a.Message!.Conversation!.Kind == ConversationKind.Project &&
+             (a.Message.Conversation.ExpertOrganizationId == CurrentOrganizationId || a.Message.Conversation.CustomerOrganizationId == CurrentOrganizationId)) ||
+            (a.Message!.Conversation!.Kind == ConversationKind.Support && (a.Message.Conversation.CreatedByUserId == CurrentUserId || IsSupportAgent)));
+        b.Entity<ChatReadMark>().HasQueryFilter(r => r.UserId == CurrentUserId);
     }
 
     private void ScopeToOrganization<T>(ModelBuilder b) where T : class, IOrganizationScoped =>

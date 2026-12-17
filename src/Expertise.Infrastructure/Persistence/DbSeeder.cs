@@ -34,8 +34,33 @@ public static class DbSeeder
         new("auditor@alfa.test", "Аудитор Альфа", "alfa", Roles.Auditor),
         new("lead@beta.test", "Руководитель Бета", "beta", Roles.GroupLead),
         new("expert@beta.test", "Эксперт Бета", "beta", Roles.Expert),
-        new("customer@zakazchik.test", "Заказчик Демо", "customer", Roles.Customer)
+        new("customer@zakazchik.test", "Заказчик Демо", "customer", Roles.Customer),
+        new("support@palata.test", "Техподдержка Оператора", "palata", Roles.Support)
     ];
+
+    /// <summary>
+    /// Демо-учётные записи, добавленные позже первого запуска (например, техподдержка),
+    /// создаются и в уже заполненной базе.
+    /// </summary>
+    private static async Task EnsureLateAccountsAsync(AppDbContext db, UserManager<AppUser> userManager, CancellationToken ct)
+    {
+        var orgByKey = new Dictionary<string, string> { ["palata"] = "000000000001" };
+        foreach (var acc in DemoAccounts.Where(a => a.Role == Roles.Support))
+        {
+            if (await userManager.FindByEmailAsync(acc.Email) is not null)
+                continue;
+            var org = await db.Organizations.FirstOrDefaultAsync(o => o.Bin == orgByKey[acc.OrgKey], ct);
+            if (org is null)
+                continue;
+            var user = new AppUser
+            {
+                UserName = acc.Email, Email = acc.Email, EmailConfirmed = true,
+                FullName = acc.FullName, OrganizationId = org.Id
+            };
+            if ((await userManager.CreateAsync(user, DemoPassword)).Succeeded)
+                await userManager.AddToRoleAsync(user, acc.Role);
+        }
+    }
 
     public static async Task SeedAsync(AppDbContext db, UserManager<AppUser> userManager,
         RoleManager<AppRole> roleManager, IFileStorage storage, CancellationToken ct = default)
@@ -45,7 +70,10 @@ public static class DbSeeder
                 await roleManager.CreateAsync(new AppRole(role));
 
         if (await db.Organizations.AnyAsync(ct))
+        {
+            await EnsureLateAccountsAsync(db, userManager, ct);
             return; // уже заполнено
+        }
 
         var now = DateTime.UtcNow;
         var orgs = new Dictionary<string, Organization>

@@ -138,9 +138,25 @@ public class Conclusion : IOrganizationScoped
     }
 }
 
-/// <summary>Электронная подпись (в учебной версии — имитация ЭЦП: RSA + SHA-256).</summary>
+public enum SignatureMethod
+{
+    /// <summary>Учебная подпись: ключ выдан системой, «PIN» — пароль пользователя.</summary>
+    [Display(Name = "Учебная (пароль)")] Training,
+    /// <summary>Настоящая ЭЦП НУЦ РК через NCALayer: CMS над байтами содержимого.</summary>
+    [Display(Name = "ЭЦП (NCALayer)")] Eds
+}
+
+/// <summary>Электронная подпись заключения: учебная (RSA + SHA-256) или ЭЦП НУЦ РК через NCALayer (CMS).</summary>
 public class Signature
 {
+    public SignatureMethod Method { get; set; } = SignatureMethod.Training;
+
+    /// <summary>Для ЭЦП: открепленная CMS над UTF-8 байтами снимка заключения.</summary>
+    public string? CmsBase64 { get; set; }
+    public string? SignerIin { get; set; }
+    public string? CertificateSerial { get; set; }
+    public string? CertificateIssuer { get; set; }
+
     public Guid Id { get; set; } = Guid.CreateVersion7();
     public Guid ConclusionId { get; set; }
     public Conclusion? Conclusion { get; set; }

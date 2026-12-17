@@ -14,6 +14,13 @@
         <span class="badge @Badges.For(Model.Status)">@Model.Status.DisplayName()</span>
     </div>
     <div class="d-flex flex-wrap gap-2">
+        @{ var contractStatus = ViewBag.ContractStatus as Expertise.Domain.Contracts.ContractStatus?; }
+        <a class="btn btn-outline-primary" asp-controller="Contracts" asp-action="Project" asp-route-id="@Model.Id">
+            📄 Договор@(contractStatus is { } cs ? $" · {cs.DisplayName().ToLowerInvariant()}" : "")
+        </a>
+        <a class="btn btn-outline-primary" asp-controller="Chat" asp-action="Project" asp-route-id="@Model.Id">
+            💬 Чат с @(Model.CustomerOrganizationId == CurrentUser.OrganizationId ? "экспертной организацией" : "заказчиком")
+        </a>
         @if (isCustomer && Model.CanEditPackage)
         {
             <form asp-action="Submit" asp-route-id="@Model.Id" method="post">

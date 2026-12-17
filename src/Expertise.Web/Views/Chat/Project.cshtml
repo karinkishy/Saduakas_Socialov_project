@@ -1,0 +1,29 @@
+@model ProjectChatViewModel
+@inject ICurrentUser CurrentUser
+@{
+    var p = Model.Project;
+    ViewData["Title"] = "Чат · " + p.RegistrationNumber;
+    var iAmCustomer = p.CustomerOrganizationId == CurrentUser.OrganizationId;
+}
+<div class="page-head">
+    <div class="min-w-0">
+        <div class="eyebrow"><a asp-controller="Projects" asp-action="Details" asp-route-id="@p.Id">← @p.RegistrationNumber</a></div>
+        <h1 class="h4 mb-1 text-truncate">@p.Name</h1>
+        <div class="text-muted small">
+            Чат заказчика <strong>@p.CustomerOrganization?.Name</strong> и экспертной организации
+            <strong>@p.ExpertOrganization?.Name</strong>. Переписку видят только сотрудники этих двух организаций.
+        </div>
+    </div>
+    <span class="badge @Badges.For(p.Status)">@p.Status.DisplayName()</span>
+</div>
+
+<partial name="_ChatPanel" model="Model.Chat" />
+
+<p class="form-text mt-2">
+    Чат — для рабочих вопросов. Официальные документы (замечания, ответы на них, заключение) по-прежнему
+    оформляются в карточке проекта и экспертного дела: только они имеют юридическую силу.
+    @if (!iAmCustomer && !Model.Chat.CanPost)
+    {
+        <span>Писать могут администратор, руководитель группы, эксперты и подписант экспертной организации.</span>
+    }
+</p>

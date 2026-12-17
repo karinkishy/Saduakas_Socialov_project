@@ -36,8 +36,15 @@
                     </button>
                     <div class="navbar-collapse collapse justify-content-between">
                         <ul class="navbar-nav flex-grow-1 ms-lg-3 gap-lg-1">
-                            <li class="nav-item"><a class="nav-link @Active("Projects")" asp-controller="Projects" asp-action="Index">Проекты</a></li>
-                            <li class="nav-item"><a class="nav-link @Active("Cases")" asp-controller="Cases" asp-action="Index">Экспертные дела</a></li>
+                            @if (User.IsInRole(Roles.Support))
+                            {
+                                <li class="nav-item"><a class="nav-link @Active("Support")" asp-controller="Support" asp-action="Index">Обращения</a></li>
+                            }
+                            else
+                            {
+                                <li class="nav-item"><a class="nav-link @Active("Projects")" asp-controller="Projects" asp-action="Index">Проекты</a></li>
+                                <li class="nav-item"><a class="nav-link @Active("Cases")" asp-controller="Cases" asp-action="Index">Экспертные дела</a></li>
+                            }
                             @if (User.IsInRole(Roles.OrgAdmin) || User.IsInRole(Roles.GroupLead) || User.IsInRole(Roles.Auditor))
                             {
                                 <li class="nav-item"><a class="nav-link @Active("Reports")" asp-controller="Reports" asp-action="Index">Отчёты</a></li>
@@ -55,8 +62,13 @@
                                 <li class="nav-item"><a class="nav-link @Active("Audit")" asp-controller="Audit" asp-action="Index">Журнал аудита</a></li>
                             }
                             <li class="nav-item"><a class="nav-link @Active("Help")" asp-controller="Help" asp-action="Index">Справка</a></li>
+                            @if (!User.IsInRole(Roles.Support))
+                            {
+                                <li class="nav-item"><a class="nav-link @Active("Support")" asp-controller="Support" asp-action="Index">Поддержка</a></li>
+                            }
                         </ul>
                         <form asp-controller="Account" asp-action="Logout" method="post" class="d-flex align-items-center gap-2">
+                            @await Component.InvokeAsync("ChatUnread")
                             @await Component.InvokeAsync("NotificationBell")
                             <a class="user-chip" asp-controller="Account" asp-action="Security" title="Пароль и ключ ЭЦП">
                                 <span class="avatar" aria-hidden="true">@initials</span><span class="d-lg-none d-xxl-inline">@fullName</span>

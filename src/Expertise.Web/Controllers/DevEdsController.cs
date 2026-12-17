@@ -68,10 +68,24 @@ public class DevEdsController(EdsTestCa ca, IWebHostEnvironment env, IOptions<Ed
     public async Task<IActionResult> Keys()
     {
         await EnsureDemoKeysAsync();
-        return Json(ca.List().Select(k => new { k.Id, k.Label, k.FullName, k.Iin, k.Bin, k.Organization }));
+        return Json(ca.List().Select(k => new { k.Id, k.Label, k.FullName, k.Iin, k.Bin, k.Organization, k.AuthKey }));
     }
 
     public record SignRequest(string KeyId, string Xml);
+    public record SignCmsRequest(string KeyId, string Data);
+
+    /// <summary>Эмулятор NCALayer для документов: открепленная CMS-подпись над данными (Base64).</summary>
+    [HttpPost]
+    [RequestSizeLimit(20 * 1024 * 1024)]
+    public IActionResult SignCms([FromBody] SignCmsRequest request)
+    {
+        if (request.Data is null || ca.Get(request.KeyId) is not { } key)
+            return BadRequest();
+        byte[] data;
+        try { data = Convert.FromBase64String(request.Data); }
+        catch (FormatException) { return BadRequest(); }
+        return Json(new { cms = Convert.ToBase64String(ca.SignCms(key, data)) });
+    }
 
     /// <summary>Эмулятор NCALayer: подписывает XML выбранным тестовым ключом так же, как это сделал бы NCALayer.</summary>
     [HttpPost]
@@ -84,9 +98,8 @@ public class DevEdsController(EdsTestCa ca, IWebHostEnvironment env, IOptions<Ed
 
     private async Task EnsureDemoKeysAsync()
     {
-        if (ca.List().Count > 0)
-            return;
-        var orgs = await db.Organizations.Select(o => new { o.Bin, o.Name }).ToListAsync();
-        ca.EnsureDemoKeys(orgs.Select(o => (o.Bin, o.Name)));
+        var orgs = (await db.Organizations.Select(o => new { o.Bin, o.Name }).ToListAsync()).Select(o => (o.Bin, o.Name)).ToList();
+        ca.EnsureDemoKeys(orgs);
+        ca.EnsureSigningDemoKeys(orgs);
     }
 }

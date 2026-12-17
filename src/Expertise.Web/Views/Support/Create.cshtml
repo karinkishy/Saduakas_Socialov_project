@@ -1,0 +1,72 @@
+@using Expertise.Domain.Chat
+@using Expertise.Infrastructure.Chat
+@{
+    ViewData["Title"] = "Новое обращение";
+    var category = ViewData["Category"] as SupportCategory? ?? SupportCategory.Bug;
+}
+<div class="page-head">
+    <div>
+        <div class="eyebrow"><a asp-action="Index">← Техподдержка</a></div>
+        <h1 class="h3 mb-0">Новое обращение</h1>
+    </div>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-8">
+        <form asp-action="Create" method="post" enctype="multipart/form-data" class="card" id="ticket-form">
+            <div class="card-body">
+                @if (ViewData["Error"] is string err)
+                {
+                    <div class="alert alert-danger">@err</div>
+                }
+                <div class="mb-3">
+                    <label class="form-label" for="subject">Тема</label>
+                    <input class="form-control" id="subject" name="subject" maxlength="200" required
+                           value="@ViewData["Subject"]" placeholder="Например: не загружается PDF в пакет документов" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="category">Категория</label>
+                    <select class="form-select" id="category" name="category"
+                            asp-items="Html.GetEnumSelectList<SupportCategory>()" asp-for="@category"></select>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="text">Описание</label>
+                    <textarea class="form-control" id="text" name="text" rows="6" maxlength="4000" required
+                              placeholder="Что вы делали, что ожидали увидеть и что произошло. Если была ошибка — перепишите её текст.">@ViewData["Text"]</textarea>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="files">Скриншоты, видео, файлы</label>
+                    <input class="form-control" type="file" id="files" name="files" multiple accept="@ChatFiles.Accept" />
+                    <div class="form-text">До 5 файлов: @ChatFiles.Describe.</div>
+                </div>
+            </div>
+            <div class="card-footer d-flex justify-content-end gap-2">
+                <a asp-action="Index" class="btn btn-light">Отмена</a>
+                <button class="btn btn-primary" type="submit">Отправить обращение</button>
+            </div>
+        </form>
+    </div>
+    <div class="col-lg-4">
+        <div class="card">
+            <div class="card-body small">
+                <h2 class="h6">Чтобы решить проблему быстрее</h2>
+                <ul class="mb-2 ps-3">
+                    <li>приложите скриншот (Win+Shift+S / Cmd+Shift+4) или запись экрана;</li>
+                    <li>укажите номер проекта или дела, если проблема с ним;</li>
+                    <li>не присылайте пароли и файлы ключей ЭЦП — поддержке они не нужны.</li>
+                </ul>
+                <p class="mb-0 text-muted">Специалист видит только ваше обращение и сведения об учётной записи
+                    (организация, роли, последние входы). Проекты и документы вашей организации ему недоступны.</p>
+            </div>
+        </div>
+    </div>
+</div>
+@section Scripts {
+    <script>
+        // Повторная отправка формы с большими файлами недопустима — блокируем кнопку.
+        document.getElementById('ticket-form').addEventListener('submit', e => {
+            const btn = e.target.querySelector('button[type=submit]');
+            btn.disabled = true; btn.textContent = 'Отправка…';
+        });
+    </script>
+}

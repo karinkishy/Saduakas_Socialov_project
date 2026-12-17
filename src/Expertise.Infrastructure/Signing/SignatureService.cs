@@ -45,7 +45,8 @@ public record ConclusionVerification(bool HasContent, bool HashMatches, IReadOnl
 /// а «PIN» заменяет повторный ввод пароля пользователя. Формат хранения подписи
 /// (хеш + подпись + открытый ключ) от этого не меняется.
 /// </summary>
-public class SignatureService(AppDbContext db, IDataProtectionProvider dataProtection, TimeProvider clock)
+public class SignatureService(AppDbContext db, IDataProtectionProvider dataProtection, TimeProvider clock,
+    Eds.EdsDocumentVerifier? edsVerifier = null)
 {
     private readonly IDataProtector _protector = dataProtection.CreateProtector("Expertise.SigningKeys.v1");
 
@@ -134,10 +135,24 @@ public class SignatureService(AppDbContext db, IDataProtectionProvider dataProte
         var issued = await db.UserSigningKeys.Where(k => signerIds.Contains(k.UserId))
             .Select(k => new { k.UserId, k.PublicKeyPem }).ToListAsync(ct);
 
-        var results = conclusion.Signatures.Select(s => new SignatureCheck(
-            s.Id,
-            s.SignedSha256 == conclusion.ContentSha256 && Verify(conclusion.ContentSnapshot, s.SignatureBase64, s.PublicKeyPem),
-            issued.Any(k => k.UserId == s.SignerUserId && k.PublicKeyPem == s.PublicKeyPem))).ToList();
+        var results = new List<SignatureCheck>();
+        foreach (var s in conclusion.Signatures)
+        {
+            if (s.Method == Domain.Conclusions.SignatureMethod.Eds)
+            {
+                // ЭЦП: CMS над байтами снимка, сертификат того же человека (ИИН), цепочка до УЦ на момент подписания.
+                var r = edsVerifier is null
+                    ? new Eds.EdsDocumentVerification(null, "проверка ЭЦП не настроена")
+                    : await edsVerifier.VerifyDetachedAsync(s.CmsBase64, Encoding.UTF8.GetBytes(conclusion.ContentSnapshot), s.SignedAt, ct);
+                results.Add(new SignatureCheck(s.Id, r.Ok && s.SignedSha256 == conclusion.ContentSha256,
+                    r.Ok && r.Signer!.Identity.Iin == s.SignerIin));
+                continue;
+            }
+            results.Add(new SignatureCheck(
+                s.Id,
+                s.SignedSha256 == conclusion.ContentSha256 && Verify(conclusion.ContentSnapshot, s.SignatureBase64, s.PublicKeyPem),
+                issued.Any(k => k.UserId == s.SignerUserId && k.PublicKeyPem == s.PublicKeyPem)));
+        }
 
         return new ConclusionVerification(true, hashOk, results);
     }

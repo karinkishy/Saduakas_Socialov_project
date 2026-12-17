@@ -1,0 +1,90 @@
+@model (string Prefix, Expertise.Domain.Contracts.ContractParty Party, bool Editable, string Title, string KkTitle)
+@using Expertise.Domain.Contracts
+@using Expertise.Infrastructure.Contracts
+@{
+    var p = Model.Party;
+    var pre = Model.Prefix;
+    var dis = Model.Editable ? null : "disabled";
+}
+<div class="card mb-3">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <span class="fw-semibold">@Model.Title <span class="text-muted fw-normal">/ @Model.KkTitle</span></span>
+        <span class="small text-muted mono">БИН @p.Bin</span>
+    </div>
+    <fieldset class="card-body" disabled="@dis">
+        <div class="row g-2">
+            <div class="col-md-6">
+                <label class="form-label small">Наименование (рус.)</label>
+                <input class="form-control form-control-sm" name="@(pre).NameRu" value="@p.NameRu" maxlength="500" />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label small">Атауы (қаз.)</label>
+                <input class="form-control form-control-sm" name="@(pre).NameKk" value="@p.NameKk" maxlength="500" />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label small">Юридический адрес (рус.)</label>
+                <input class="form-control form-control-sm" name="@(pre).AddressRu" value="@p.AddressRu" maxlength="500"
+                       placeholder="г. Астана, ул. Кенесары, д. 40, офис 12" />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label small">Заңды мекенжайы (қаз.)</label>
+                <input class="form-control form-control-sm" name="@(pre).AddressKk" value="@p.AddressKk" maxlength="500"
+                       placeholder="пусто — переведём автоматически" />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small">ФИО подписанта</label>
+                <input class="form-control form-control-sm" name="@(pre).HeadName" value="@p.HeadName" maxlength="200"
+                       placeholder="Фамилия Имя Отчество" />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small">Должность (рус.)</label>
+                <input class="form-control form-control-sm" name="@(pre).HeadPositionRu" value="@p.HeadPositionRu" maxlength="200" list="positions-ru" />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small">Лауазымы (қаз.)</label>
+                <input class="form-control form-control-sm" name="@(pre).HeadPositionKk" value="@p.HeadPositionKk" maxlength="200" />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small">Действует на основании</label>
+                <select class="form-select form-select-sm" name="@(pre).Basis">
+                    <option value="Charter" selected="@(p.Basis == SignatoryBasis.Charter)">Устава / Жарғы</option>
+                    <option value="PowerOfAttorney" selected="@(p.Basis == SignatoryBasis.PowerOfAttorney)">Доверенности / Сенімхат</option>
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small">№ доверенности</label>
+                <input class="form-control form-control-sm" name="@(pre).PowerOfAttorneyNumber" value="@p.PowerOfAttorneyNumber" maxlength="200" />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small">Дата доверенности</label>
+                <input class="form-control form-control-sm" type="date" name="@(pre).PowerOfAttorneyDate" value="@p.PowerOfAttorneyDate?.ToString("yyyy-MM-dd")" />
+            </div>
+            <div class="col-12">
+                <label class="form-label small">«в лице …» (рус., родительный падеж)</label>
+                <input class="form-control form-control-sm" name="@(pre).RepresentedByRu" value="@p.RepresentedByRu" maxlength="500"
+                       placeholder="@ContractText.RepresentedBy(new ContractParty { HeadName = p.HeadName, HeadPositionRu = p.HeadPositionRu })" />
+                <div class="form-text">Пусто — склоняем автоматически (подсказка в поле). Заполните, если склонение неверное.</div>
+            </div>
+            <div class="col-md-5">
+                <label class="form-label small">ИИК / ЖСК</label>
+                <input class="form-control form-control-sm mono" name="@(pre).Iik" value="@p.Iik" maxlength="34" placeholder="KZ00 0000 0000 0000 0000" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small">БИК / БСК</label>
+                <input class="form-control form-control-sm mono" name="@(pre).Bik" value="@p.Bik" maxlength="11" placeholder="HSBKKZKX" />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label small">Банк</label>
+                <input class="form-control form-control-sm" name="@(pre).BankName" value="@p.BankName" maxlength="500" placeholder="АО «Народный Банк Казахстана»" />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label small">Телефон</label>
+                <input class="form-control form-control-sm" name="@(pre).Phone" value="@p.Phone" maxlength="50" />
+            </div>
+            <div class="col-md-6">
+                <label class="form-label small">E-mail</label>
+                <input class="form-control form-control-sm" type="email" name="@(pre).Email" value="@p.Email" maxlength="200" />
+            </div>
+        </div>
+    </fieldset>
+</div>

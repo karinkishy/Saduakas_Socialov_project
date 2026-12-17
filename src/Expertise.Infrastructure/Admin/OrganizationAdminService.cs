@@ -41,7 +41,7 @@ public class OrganizationAdminService(
     {
         OrganizationType.ExpertOrganization => [Roles.OrgAdmin, Roles.GroupLead, Roles.Expert, Roles.Signer, Roles.Auditor],
         OrganizationType.Customer => [Roles.Customer],
-        OrganizationType.Chamber => [Roles.SystemAdmin, Roles.Auditor],
+        OrganizationType.Chamber => [Roles.SystemAdmin, Roles.Support, Roles.Auditor],
         _ => []
     };
 

@@ -231,7 +231,7 @@
                     </div>
 
                     <table class="table table-sm small align-middle">
-                        <thead><tr><th>Роль</th><th>Подписант</th><th>Время</th><th>Отпечаток ключа</th></tr></thead>
+                        <thead><tr><th>Роль</th><th>Подписант</th><th>Время</th><th>Подпись</th></tr></thead>
                         <tbody>
                         @foreach (var role in Conclusion.RequiredSignerRoles)
                         {
@@ -246,7 +246,18 @@
                                 {
                                     <td>✅ @sig.SignerName</td>
                                     <td>@sig.SignedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")</td>
-                                    <td class="mono">@sig.KeyThumbprint</td>
+                                    <td>
+                                        @if (sig.Method == SignatureMethod.Eds)
+                                        {
+                                            <span class="badge text-bg-primary">ЭЦП НУЦ</span>
+                                            <div class="mono small text-muted">серт. @sig.CertificateSerial</div>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge text-bg-light">учебная</span>
+                                            <div class="mono small text-muted">@sig.KeyThumbprint</div>
+                                        }
+                                    </td>
                                 }
                             </tr>
                         }
@@ -258,11 +269,22 @@
                     @if (k.Status == ConclusionStatus.OnSigning && Model.SignAsRole is { } signAs
                          && k.Signatures.All(s => s.SignerUserId != Model.CurrentUserId && s.SignerRole != signAs))
                     {
-                        <form asp-controller="Conclusions" asp-action="Sign" asp-route-conclusionId="@k.Id" method="post" class="d-flex gap-2">
-                            <input type="password" name="password" class="form-control form-control-sm" style="max-width: 220px"
-                                   placeholder="Пароль (PIN ключа)" autocomplete="current-password" required />
-                            <button class="btn btn-sm btn-success text-nowrap">Подписать как: @Roles.DisplayName(signAs)</button>
+                        <form asp-controller="Conclusions" asp-action="SignEds" asp-route-conclusionId="@k.Id" method="post"
+                              data-eds-cms-form data-eds-source="@Url.Action("SignData", "Conclusions", new { conclusionId = k.Id })">
+                            <input type="hidden" name="cms" /><input type="hidden" name="sha256" />
+                            <button type="button" class="btn btn-sm btn-success text-nowrap" data-eds-cms>
+                                Подписать ЭЦП (NCALayer) как: @Roles.DisplayName(signAs)
+                            </button>
+                            <div class="small text-muted" data-eds-status></div>
                         </form>
+                        <details class="small">
+                            <summary class="text-muted">Учебная подпись без NCALayer</summary>
+                            <form asp-controller="Conclusions" asp-action="Sign" asp-route-conclusionId="@k.Id" method="post" class="d-flex gap-2 mt-2">
+                                <input type="password" name="password" class="form-control form-control-sm" style="max-width: 220px"
+                                       placeholder="Пароль (PIN ключа)" autocomplete="current-password" required />
+                                <button class="btn btn-sm btn-outline-success text-nowrap">Подписать паролем</button>
+                            </form>
+                        </details>
                     }
                     @if (k.ContentSnapshot is not null)
                     {
@@ -537,4 +559,8 @@
             }
         </div>
     </div>
+}
+
+@section Scripts {
+    <partial name="_EdsSign" />
 }

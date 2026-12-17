@@ -1,0 +1,27 @@
+@model Expertise.Infrastructure.Chat.ChatListRow
+@{
+    var href = Model.ProjectId is { } pid ? Url.Action("Project", "Chat", new { id = pid }) : Url.Action("Ticket", "Support", new { id = Model.ConversationId });
+}
+<a class="list-group-item list-group-item-action chat-list-row @(Model.Unread > 0 ? "unread" : "")" href="@href">
+    <div class="d-flex justify-content-between gap-2">
+        <strong class="text-truncate">@Model.Title</strong>
+        <span class="text-muted small flex-none">@Model.LastMessageAt.ToLocalTime().ToString("dd.MM HH:mm")</span>
+    </div>
+    <div class="d-flex justify-content-between gap-2 align-items-center">
+        <div class="small text-muted text-truncate">
+            @if (Model.Status is { } st)
+            {
+                <span class="badge @Badges.For(st) me-1">@st.DisplayName()</span>
+            }
+            else
+            {
+                <span class="me-1">@Model.Subtitle ·</span>
+            }
+            @(Model.LastPreview ?? "нет сообщений")
+        </div>
+        @if (Model.Unread > 0)
+        {
+            <span class="badge rounded-pill bell-badge flex-none">@Model.Unread</span>
+        }
+    </div>
+</a>

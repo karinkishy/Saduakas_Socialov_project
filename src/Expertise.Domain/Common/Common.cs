@@ -62,9 +62,10 @@ public static class Roles
     public const string Signer = "Signer";
     public const string Customer = "Customer";
     public const string Auditor = "Auditor";
+    public const string Support = "Support";
 
     public static readonly string[] All =
-        [SystemAdmin, OrgAdmin, GroupLead, Expert, Signer, Customer, Auditor];
+        [SystemAdmin, OrgAdmin, GroupLead, Expert, Signer, Customer, Auditor, Support];
 
     public static string DisplayName(string role) => role switch
     {
@@ -75,6 +76,7 @@ public static class Roles
         Signer => "Подписант",
         Customer => "Заказчик / проектировщик",
         Auditor => "Аудитор",
+        Support => "Специалист техподдержки",
         _ => role
     };
 }

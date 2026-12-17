@@ -28,6 +28,9 @@ public class EdsOptions
     /// <summary>Требовать ключ аутентификации (Extended Key Usage = clientAuth), а не ключ подписи.</summary>
     public bool RequireAuthKey { get; set; } = true;
 
+    /// <summary>Документы подписывать только ключом ПОДПИСИ (RSA256_… / GOSTKNCA_…), не ключом входа.</summary>
+    public bool RequireSigningKey { get; set; } = true;
+
     /// <summary>Проверять отзыв сертификата по сети (OCSP/CRL) в режиме Local.</summary>
     public bool CheckRevocation { get; set; }
 

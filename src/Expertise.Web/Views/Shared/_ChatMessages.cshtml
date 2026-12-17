@@ -1,0 +1,67 @@
+@model ChatMessagesViewModel
+@using Expertise.Domain.Chat
+@using Expertise.Infrastructure.Chat
+@* Сообщения переписки. Используется при первом показе и при опросе новых сообщений. *@
+@foreach (var m in Model.Messages)
+{
+    var ticks = m.CreatedAt.Ticks;
+    var local = m.CreatedAt.ToLocalTime();
+    if (m.IsSystem)
+    {
+        <div class="chat-system" data-ts="@ticks"><span>@m.Text · @local.ToString("dd.MM HH:mm")</span></div>
+        continue;
+    }
+    var mine = m.AuthorUserId == Model.CurrentUserId;
+    <div class="chat-msg @(mine ? "mine" : "") @(m.AuthorIsSupport ? "support" : "")" data-ts="@ticks" id="m-@m.Id">
+        @if (!mine)
+        {
+            <div class="chat-author">
+                <span class="avatar avatar-sm" aria-hidden="true">@(string.Concat(m.AuthorName.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(w => w[0])).ToUpperInvariant())</span>
+                <strong>@m.AuthorName</strong>
+                @if (m.AuthorIsSupport)
+                {
+                    <span class="badge text-bg-primary">Техподдержка</span>
+                }
+                else if (m.AuthorOrganization is not null)
+                {
+                    <span class="text-muted small">@m.AuthorOrganization</span>
+                }
+            </div>
+        }
+        <div class="chat-bubble">
+            @if (m.Attachments.Any(a => a.Kind is AttachmentKind.Image or AttachmentKind.Gif))
+            {
+                <div class="chat-media">
+                    @foreach (var a in m.Attachments.Where(a => a.Kind is AttachmentKind.Image or AttachmentKind.Gif))
+                    {
+                        <a href="@Url.Action("Attachment", "Chat", new { id = a.Id })" target="_blank" rel="noopener" class="chat-image" title="@a.FileName">
+                            <img src="@Url.Action("Attachment", "Chat", new { id = a.Id })" alt="@a.FileName" loading="lazy" />
+                            @if (a.Kind == AttachmentKind.Gif)
+                            {
+                                <span class="chat-gif-tag">GIF</span>
+                            }
+                        </a>
+                    }
+                </div>
+            }
+            @foreach (var a in m.Attachments.Where(a => a.Kind == AttachmentKind.Video))
+            {
+                <video class="chat-video" controls preload="metadata" src="@Url.Action("Attachment", "Chat", new { id = a.Id })"
+                       title="@a.FileName"></video>
+            }
+            @foreach (var a in m.Attachments.Where(a => a.Kind == AttachmentKind.File))
+            {
+                <a class="chat-file" href="@Url.Action("Attachment", "Chat", new { id = a.Id, download = true })">
+                    <span class="chat-file-ext">@(System.IO.Path.GetExtension(a.FileName).TrimStart('.').ToUpperInvariant())</span>
+                    <span class="chat-file-name">@a.FileName</span>
+                    <span class="chat-file-size">@ChatFiles.HumanSize(a.SizeBytes)</span>
+                </a>
+            }
+            @if (m.Text is not null)
+            {
+                <div class="chat-text">@m.Text</div>
+            }
+            <div class="chat-time" title="@local.ToString("dd.MM.yyyy HH:mm:ss")">@local.ToString("dd.MM HH:mm")</div>
+        </div>
+    </div>
+}

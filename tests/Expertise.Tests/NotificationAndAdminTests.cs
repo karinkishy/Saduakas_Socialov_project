@@ -37,7 +37,7 @@ internal sealed class IdentityWorld : IAsyncDisposable
         await db.SaveChangesAsync();
 
         var roles = scope.ServiceProvider.GetRequiredService<RoleManager<AppRole>>();
-        foreach (var r in new[] { Roles.SystemAdmin, Roles.OrgAdmin, Roles.GroupLead, Roles.Expert, Roles.Signer, Roles.Customer, Roles.Auditor })
+        foreach (var r in Roles.All)
             await roles.CreateAsync(new AppRole(r));
 
         var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
@@ -55,6 +55,7 @@ internal sealed class IdentityWorld : IAsyncDisposable
         await Add("signer", world.Alfa, Roles.Signer);
         await Add("betaExpert", world.Beta, Roles.Expert);
         await Add("customer", world.Customer, Roles.Customer);
+        await Add("support", world.Chamber, Roles.Support);
         return world;
     }
 
@@ -73,8 +74,26 @@ internal sealed class IdentityWorld : IAsyncDisposable
         services.AddScoped<Notifier>();
         services.AddScoped<DeadlineReminderService>();
         services.AddScoped<Expertise.Infrastructure.Eds.EdsAccountService>();
+        services.AddSingleton<Expertise.Infrastructure.Files.IFileStorage>(
+            new Expertise.Infrastructure.Files.LocalFileStorage(Path.Combine(Path.GetTempPath(), "expertise-tests-chat")));
+        services.AddSingleton<Expertise.Infrastructure.Files.IAntivirusScanner, Expertise.Infrastructure.Files.EicarStubScanner>();
+        services.AddScoped<Expertise.Infrastructure.Chat.ChatService>();
+        // ЭЦП документов: учебный УЦ общий для всех тестов процесса.
+        var edsOptions = Microsoft.Extensions.Options.Options.Create(new Expertise.Infrastructure.Eds.EdsOptions
+            { AllowTestCa = true, TrustedRootsPath = Path.Combine(SharedCa.Value.Dir, "roots") });
+        services.AddSingleton(edsOptions);
+        services.AddSingleton(new Expertise.Infrastructure.Eds.EdsTrustStore(edsOptions, SharedCa.Value.Ca, SharedCa.Value.Dir));
+        services.AddHttpClient();
+        services.AddScoped<Expertise.Infrastructure.Eds.EdsDocumentVerifier>();
+        services.AddScoped<Expertise.Infrastructure.Contracts.ContractService>();
         return services.BuildServiceProvider();
     }
+
+    public static readonly Lazy<(string Dir, Expertise.Infrastructure.Eds.EdsTestCa Ca)> SharedCa = new(() =>
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "expertise-tests-ca-" + Environment.ProcessId);
+        return (dir, new Expertise.Infrastructure.Eds.EdsTestCa(dir, TimeProvider.System));
+    });
 
     /// <summary>Сервисы «от имени» пользователя: свой контейнер с его ICurrentUser над той же базой.</summary>
     public ServiceProvider As(string key)

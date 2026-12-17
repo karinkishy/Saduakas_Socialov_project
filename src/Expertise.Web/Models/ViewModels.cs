@@ -103,3 +103,54 @@ public class RegisterConfirmViewModel
     [Microsoft.AspNetCore.Mvc.ModelBinding.Validation.ValidateNever]
     public Expertise.Infrastructure.Eds.EdsRegistrationPlan Plan { get; set; } = null!;
 }
+
+public record ChatMessagesViewModel(List<Expertise.Domain.Chat.ChatMessage> Messages, Guid CurrentUserId);
+
+/// <param name="ConversationId">null — чат проекта ещё не начат, первое сообщение создаст его.</param>
+public record ChatPanelViewModel(Guid? ConversationId, Guid? ProjectId, List<Expertise.Domain.Chat.ChatMessage> Messages,
+    bool CanPost, Guid CurrentUserId, string EmptyText, bool ReloadAfterSend = false);
+
+public record ProjectChatViewModel(Expertise.Domain.Projects.Project Project, ChatPanelViewModel Chat);
+
+public record ChatListViewModel(List<Expertise.Infrastructure.Chat.ChatListRow> Projects,
+    List<Expertise.Infrastructure.Chat.ChatListRow> Support);
+
+public record SupportListViewModel(Expertise.Infrastructure.Chat.TicketScope Scope,
+    List<Expertise.Infrastructure.Chat.TicketRow> Tickets, bool IsAgent);
+
+public record SupportTicketViewModel(Expertise.Domain.Chat.Conversation Ticket, Expertise.Infrastructure.Chat.RequesterInfo? Requester,
+    bool IsAgent, ChatPanelViewModel Chat);
+
+public record ChatUnreadViewModel(int Count, bool IsAgent);
+
+public record ContractPageViewModel(
+    Expertise.Domain.Projects.Project Project,
+    Expertise.Domain.Contracts.Contract? Contract,
+    bool IsExecutorManager,
+    bool IsCustomer,
+    bool CanCreate,
+    bool CanSign,
+    Expertise.Domain.Contracts.ContractPartyRole? SigningParty,
+    bool CanReturn);
+
+/// <summary>Форма договора: условия и реквизиты обеих сторон.</summary>
+public class ContractFormModel
+{
+    /// <summary>Строкой: «1 500 000,50» и «1500000.50» понимаем одинаково при любой культуре сервера.</summary>
+    public string? Amount { get; set; }
+    public bool VatIncluded { get; set; }
+    public int PrepaymentPercent { get; set; } = 100;
+    public int PaymentDays { get; set; } = 5;
+    public int TermWorkingDays { get; set; } = 45;
+    public string CityRu { get; set; } = "Астана";
+    public string? CityKk { get; set; }
+    public Expertise.Domain.Contracts.ContractParty Executor { get; set; } = new();
+    public Expertise.Domain.Contracts.ContractParty Customer { get; set; } = new();
+
+    public Expertise.Infrastructure.Contracts.ContractInput ToInput() =>
+        new(ParseAmount(Amount), VatIncluded, PrepaymentPercent, PaymentDays, TermWorkingDays, CityRu, CityKk ?? "", Executor, Customer);
+
+    private static decimal ParseAmount(string? s) =>
+        decimal.TryParse((s ?? "").Replace(" ", "").Replace("\u00A0", "").Replace(',', '.'),
+            System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 0;
+}

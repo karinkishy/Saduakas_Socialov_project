@@ -1,0 +1,114 @@
+@model SupportTicketViewModel
+@using Expertise.Domain.Chat
+@{
+    var t = Model.Ticket;
+    ViewData["Title"] = $"{t.Number} · {t.Subject}";
+    var info = Model.Requester;
+    var next = Conversation.SupportFlow.NextFrom(t.Status!.Value)
+        .Where(x => !(t.Status == SupportStatus.New && x == SupportStatus.InProgress)) // для этого есть «Взять в работу»
+        .OrderBy(x => x).ToList();
+}
+<div class="page-head">
+    <div class="min-w-0">
+        <div class="eyebrow"><a asp-action="Index">← @(Model.IsAgent ? "Обращения" : "Мои обращения")</a></div>
+        <h1 class="h4 mb-1"><span class="mono text-muted me-2">@t.Number</span>@t.Subject</h1>
+        <div class="d-flex flex-wrap gap-2 align-items-center small">
+            <span class="badge @Badges.For(t.Status!.Value)">@t.Status.Value.DisplayName()</span>
+            <span class="text-muted">@t.Category?.DisplayName() · создано @t.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</span>
+        </div>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        @if (Model.IsAgent && t.AssigneeUserId is null && !t.IsClosed)
+        {
+            <form asp-action="Take" asp-route-id="@t.Id" method="post"><button class="btn btn-primary">Взять в работу</button></form>
+        }
+        @if (Model.IsAgent)
+        {
+            @foreach (var st in next)
+            {
+                <form asp-action="Status" asp-route-id="@t.Id" method="post">
+                    <input type="hidden" name="status" value="@st" />
+                    <button class="btn @(st == SupportStatus.Resolved ? "btn-success" : "btn-outline-secondary")">
+                        @(st switch { SupportStatus.InProgress => "Вернуть в работу", SupportStatus.Resolved => "Проблема решена", SupportStatus.Closed => "Закрыть", _ => st.DisplayName() })
+                    </button>
+                </form>
+            }
+        }
+        else if (!t.IsClosed)
+        {
+            <form asp-action="Status" asp-route-id="@t.Id" method="post" onsubmit="return confirm('Закрыть обращение? Писать в него будет нельзя.')">
+                <input type="hidden" name="status" value="@SupportStatus.Closed" />
+                <button class="btn btn-outline-secondary">@(t.Status == SupportStatus.Resolved ? "Подтвердить и закрыть" : "Закрыть обращение")</button>
+            </form>
+        }
+    </div>
+</div>
+
+<div class="row g-4">
+    <div class="@(info is null ? "col-12" : "col-lg-8")">
+        @if (!Model.IsAgent && t.Status == SupportStatus.Resolved)
+        {
+            <div class="alert alert-success py-2">Специалист отметил проблему как решённую. Если она осталась — напишите в чат, обращение вернётся в работу.</div>
+        }
+        <partial name="_ChatPanel" model="Model.Chat" />
+    </div>
+
+    @if (info is not null)
+    {
+        <div class="col-lg-4">
+            <div class="card">
+                <div class="card-header fw-semibold">Пользователь</div>
+                <div class="card-body small">
+                    <div class="fw-semibold">@info.FullName</div>
+                    <div class="text-muted mb-2">@info.Email</div>
+                    <dl class="row mb-0 support-facts">
+                        <dt class="col-5">Организация</dt><dd class="col-7">@info.Organization</dd>
+                        <dt class="col-5">Роли</dt><dd class="col-7">@(info.Roles.Count == 0 ? "—" : string.Join(", ", info.Roles))</dd>
+                        <dt class="col-5">Ключ ЭЦП</dt><dd class="col-7">@(info.HasEds ? "привязан" : "не привязан")</dd>
+                        <dt class="col-5">Состояние</dt>
+                        <dd class="col-7">
+                            @if (info.BlockedByAdmin) { <span class="badge text-bg-danger">заблокирован администратором</span> }
+                            else if (info.TemporaryLockUntil is { } until) { <span class="badge text-bg-warning">временно заблокирован до @until.ToLocalTime().ToString("HH:mm")</span> }
+                            else if (info.PendingApproval) { <span class="badge text-bg-warning">заявка ждёт одобрения</span> }
+                            else { <span class="badge text-bg-success">активен</span> }
+                            @if (info.MustChangePassword) { <div class="text-muted mt-1">должен сменить временный пароль</div> }
+                            @if (info.FailedAttempts > 0) { <div class="text-muted mt-1">неверных паролей подряд: @info.FailedAttempts</div> }
+                        </dd>
+                    </dl>
+                    @if (info.TemporaryLockUntil is not null)
+                    {
+                        <form asp-action="Unlock" asp-route-id="@t.Id" method="post" class="mt-2">
+                            <button class="btn btn-sm btn-warning w-100">Снять временную блокировку</button>
+                        </form>
+                    }
+                    @if (info.BlockedByAdmin || info.PendingApproval)
+                    {
+                        <div class="alert alert-light border small mt-2 mb-0">
+                            Это решение администратора организации. Подскажите пользователю обратиться к нему.
+                        </div>
+                    }
+                </div>
+            </div>
+            <div class="card mt-3">
+                <div class="card-header fw-semibold">Последние входы</div>
+                <ul class="list-group list-group-flush small">
+                    @if (info.RecentAuthEvents.Count == 0)
+                    {
+                        <li class="list-group-item text-muted">Событий входа нет.</li>
+                    }
+                    @foreach (var e in info.RecentAuthEvents)
+                    {
+                        <li class="list-group-item">
+                            <div class="d-flex justify-content-between gap-2">
+                                <span class="mono @(e.Action.Contains("Fail") || e.Action.Contains("Locked") ? "text-danger" : "")">@e.Action</span>
+                                <span class="text-muted text-nowrap">@e.Timestamp.ToLocalTime().ToString("dd.MM HH:mm")</span>
+                            </div>
+                            @if (!string.IsNullOrEmpty(e.Details)) { <div class="text-muted text-truncate" title="@e.Details">@e.Details</div> }
+                        </li>
+                    }
+                </ul>
+            </div>
+            <p class="form-text mt-2">Специалист не видит проекты и документы организаций — только это обращение и сведения об учётной записи.</p>
+        </div>
+    }
+</div>

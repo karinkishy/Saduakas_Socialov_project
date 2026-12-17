@@ -157,6 +157,28 @@ public class EdsTestCa(string directory, TimeProvider clock)
         return EdsXmlSigner.Sign(xml, cert, rsa);
     }
 
+    /// <summary>
+    /// Эмулятор NCALayer для документов: открепленная CMS-подпись (как <c>basics.sign</c> с format "cms",
+    /// encapsulate=false): SHA-256, сертификат подписанта и время подписания в подписанных атрибутах.
+    /// </summary>
+    public byte[] SignCms(TestKey key, byte[] data)
+    {
+        using var rsa = RSA.Create();
+        rsa.ImportFromPem(key.KeyPem);
+        using var cert = X509CertificateLoader.LoadCertificate(PemToDer(key.CertPem));
+        using var withKey = cert.CopyWithPrivateKey(rsa);
+        var cms = new System.Security.Cryptography.Pkcs.SignedCms(new System.Security.Cryptography.Pkcs.ContentInfo(data), detached: true);
+        var signer = new System.Security.Cryptography.Pkcs.CmsSigner(
+            System.Security.Cryptography.Pkcs.SubjectIdentifierType.IssuerAndSerialNumber, withKey)
+        {
+            DigestAlgorithm = new Oid("2.16.840.1.101.3.4.2.1"), // SHA-256
+            IncludeOption = X509IncludeOption.EndCertOnly
+        };
+        signer.SignedAttributes.Add(new System.Security.Cryptography.Pkcs.Pkcs9SigningTime(clock.GetUtcNow().UtcDateTime));
+        cms.ComputeSignature(signer);
+        return cms.Encode();
+    }
+
     /// <summary>Контейнер PKCS#12 (.p12) для загрузки ключа в настоящий NCALayer.</summary>
     public byte[] ExportPkcs12(TestKey key)
     {
@@ -172,6 +194,29 @@ public class EdsTestCa(string directory, TimeProvider clock)
         PemEncoding.TryFind(pem, out var fields)
             ? Convert.FromBase64String(pem[fields.Base64Data])
             : throw new CryptographicException("Некорректный PEM.");
+
+    public const string AlfaSigningLabel = "Сериков Т.А. — ключ ПОДПИСИ (Альфа Эксперт, подпись договоров)";
+    public const string CustomerSigningLabel = "Ахметова Д.М. — ключ ПОДПИСИ (Демо Заказчик, подпись договоров)";
+
+    /// <summary>Ключи ПОДПИСИ для договоров и заключений — добавляются и в уже существующий набор.</summary>
+    public void EnsureSigningDemoKeys(IEnumerable<(string Bin, string Name)> organizations)
+    {
+        var orgs = organizations.ToList();
+        var existing = List();
+        var alfa = orgs.FirstOrDefault(o => o.Name.Contains("Альфа"));
+        var customer = orgs.FirstOrDefault(o => o.Name.Contains("Заказчик"));
+        if (alfa != default && existing.All(k => k.Label != AlfaSigningLabel))
+        {
+            var iin = existing.FirstOrDefault(k => k.FullName.StartsWith("Сериков"))?.Iin;
+            Issue(new TestKeyRequest("Сериков Тимур Аскарович", iin, alfa.Bin, alfa.Name, null, AlfaSigningLabel, AuthKey: false));
+        }
+        if (customer != default && existing.All(k => k.Label != CustomerSigningLabel))
+        {
+            var iin = existing.FirstOrDefault(k => k.FullName.StartsWith("Ахметова"))?.Iin;
+            Issue(new TestKeyRequest("Ахметова Дана Маратовна", iin, customer.Bin, customer.Name, "dana@zakazchik.test",
+                CustomerSigningLabel, AuthKey: false));
+        }
+    }
 
     /// <summary>Набор ключей для демонстрации, если ни одного ещё нет.</summary>
     public void EnsureDemoKeys(IEnumerable<(string Bin, string Name)> organizations)

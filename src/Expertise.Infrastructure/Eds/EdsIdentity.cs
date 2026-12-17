@@ -74,6 +74,8 @@ public static class EdsCertificateParser
     public const string OidOrganizationalUnit = "2.5.4.11";
     public const string OidEmail = "1.2.840.113549.1.9.1";
     public const string OidClientAuth = "1.3.6.1.5.5.7.3.2";
+    /// <summary>emailProtection — так НУЦ РК помечает ключи ПОДПИСИ (RSA256_…, GOSTKNCA_…).</summary>
+    public const string OidSigning = "1.3.6.1.5.5.7.3.4";
 
     /// <summary>Алгоритмы ГОСТ (Казахстан 1.2.398…, ГОСТ Р 1.2.643…) — средствами .NET не проверяются.</summary>
     public static bool IsGost(X509Certificate2 cert) =>
@@ -82,6 +84,18 @@ public static class EdsCertificateParser
     public static bool HasClientAuth(X509Certificate2 cert) =>
         cert.Extensions.OfType<X509EnhancedKeyUsageExtension>()
             .Any(e => e.EnhancedKeyUsages.Cast<System.Security.Cryptography.Oid>().Any(o => o.Value == OidClientAuth));
+
+    /// <summary>Ключ подписи документов: назначение emailProtection или «неотрекаемость», но не только вход.</summary>
+    public static bool IsSigningKey(X509Certificate2 cert)
+    {
+        var eku = cert.Extensions.OfType<X509EnhancedKeyUsageExtension>()
+            .SelectMany(e => e.EnhancedKeyUsages.Cast<System.Security.Cryptography.Oid>()).Select(o => o.Value).ToList();
+        if (eku.Contains(OidSigning))
+            return true;
+        var nonRepudiation = cert.Extensions.OfType<X509KeyUsageExtension>()
+            .Any(k => k.KeyUsages.HasFlag(X509KeyUsageFlags.NonRepudiation));
+        return nonRepudiation && !eku.Contains(OidClientAuth);
+    }
 
     public static EdsIdentity Parse(X509Certificate2 cert)
     {

@@ -1,0 +1,262 @@
+@model ContractPageViewModel
+@using Expertise.Domain.Contracts
+@using Expertise.Infrastructure.Contracts
+@using Expertise.Infrastructure.Eds
+@{
+    var p = Model.Project;
+    var c = Model.Contract;
+    ViewData["Title"] = c is null ? "Договор · " + p.RegistrationNumber : "Договор № " + c.Number;
+    var problems = c?.Problems() ?? [];
+    string StepCls(ContractStatus s) => c is null ? "" : c.Status == s ? "active" : (int)c.Status > (int)s ? "done" : "";
+}
+<div class="page-head">
+    <div class="min-w-0">
+        <div class="eyebrow"><a asp-controller="Projects" asp-action="Details" asp-route-id="@p.Id">← @p.RegistrationNumber</a></div>
+        <h1 class="h4 mb-1">@(c is null ? "Договор" : $"Шарт / Договор № {c.Number}")</h1>
+        <div class="text-muted small text-truncate">@p.Name · @p.CustomerOrganization?.Name ↔ @p.ExpertOrganization?.Name</div>
+    </div>
+    @if (c is not null)
+    {
+        <div class="text-end">
+            <span class="badge @Badges.For(c.Status)">@c.Status.DisplayName()</span>
+            <div class="small text-muted mt-1">редакция @c.Version@(c.ContractDate is { } d ? $" · от {d:dd.MM.yyyy}" : "")</div>
+        </div>
+    }
+</div>
+
+@if (c is null)
+{
+    <div class="card">
+        <div class="card-body">
+            <h2 class="h5">Договора ещё нет</h2>
+            <p class="text-muted mb-3">
+                Договор составляется автоматически на <strong>казахском и русском</strong> языках: сначала казахский текст,
+                затем русский. Наименования и БИН сторон подставляются из реестра, остальные реквизиты — из прошлых договоров.
+                Подписывают обе стороны ЭЦП через NCALayer, скачать можно в PDF.
+            </p>
+            @if (Model.CanCreate)
+            {
+                <form asp-action="Create" method="post">
+                    <input type="hidden" name="projectId" value="@p.Id" />
+                    <button class="btn btn-primary" @(p.Status == ProjectStatus.Draft ? "disabled" : "")>Составить договор</button>
+                    @if (p.Status == ProjectStatus.Draft)
+                    {
+                        <span class="small text-muted ms-2">доступно после подачи проекта на экспертизу</span>
+                    }
+                </form>
+            }
+            else
+            {
+                <p class="small text-muted mb-0">Договор составляет экспертная организация (администратор или руководитель группы) — вы получите уведомление.</p>
+            }
+        </div>
+    </div>
+    return;
+}
+
+<ol class="contract-steps mb-4">
+    <li class="@StepCls(ContractStatus.Draft)"><span>1</span>Составление</li>
+    <li class="@StepCls(ContractStatus.OnSigning)"><span>2</span>Подписание ЭЦП</li>
+    <li class="@StepCls(ContractStatus.Signed)"><span>3</span>Подписан</li>
+</ol>
+
+@if (c.LastReturnReason is not null && c.IsEditable)
+{
+    <div class="alert alert-warning"><strong>Возвращён на доработку:</strong> @c.LastReturnReason</div>
+}
+
+<div class="row g-4">
+    <div class="col-xl-7">
+        @if (c.IsEditable && (Model.IsExecutorManager || Model.IsCustomer))
+        {
+            <form asp-action="Save" asp-route-id="@c.Id" method="post" id="contract-form">
+                <div class="card mb-3">
+                    <div class="card-header fw-semibold">Условия / Талаптар</div>
+                    <fieldset class="card-body" disabled="@(Model.IsExecutorManager ? null : "disabled")">
+                        <div class="row g-2">
+                            <div class="col-md-4">
+                                <label class="form-label small">Стоимость, тенге</label>
+                                <input class="form-control" name="Amount" inputmode="decimal" value="@(c.Amount > 0 ? c.Amount.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) : "")" placeholder="1500000" required />
+                            </div>
+                            <div class="col-md-4 d-flex align-items-end">
+                                <div class="form-check mb-2">
+                                    <input class="form-check-input" type="checkbox" name="VatIncluded" value="true" id="vat" @(c.VatIncluded ? "checked" : "") />
+                                    <input type="hidden" name="VatIncluded" value="false" />
+                                    <label class="form-check-label" for="vat">в т.ч. НДС 12%</label>
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small">Срок экспертизы, раб. дней</label>
+                                <input class="form-control" name="TermWorkingDays" type="number" min="1" max="365" value="@c.TermWorkingDays" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small">Предоплата, %</label>
+                                <input class="form-control" name="PrepaymentPercent" type="number" min="0" max="100" value="@c.PrepaymentPercent" />
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small">Срок оплаты, банк. дней</label>
+                                <input class="form-control" name="PaymentDays" type="number" min="1" max="90" value="@c.PaymentDays" />
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label small">Город</label>
+                                <input class="form-control" name="CityRu" value="@c.CityRu" />
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label small">Қала</label>
+                                <input class="form-control" name="CityKk" value="@c.CityKk" />
+                            </div>
+                            @if (c.Amount > 0)
+                            {
+                                <div class="col-12 small text-muted">
+                                    <div>рус.: @MoneyInWords.TengeRu(c.Amount)</div>
+                                    <div>қаз.: @MoneyInWords.TengeKk(c.Amount)</div>
+                                </div>
+                            }
+                        </div>
+                    </fieldset>
+                </div>
+
+                <partial name="_Party" model="@(("Customer", c.Customer, true, "Заказчик", "Тапсырыс беруші"))" />
+                <partial name="_Party" model="@(("Executor", c.Executor, Model.IsExecutorManager, "Исполнитель", "Орындаушы"))" />
+                <datalist id="positions-ru">
+                    <option value="Директор"></option><option value="Генеральный директор"></option>
+                    <option value="Исполнительный директор"></option><option value="Председатель правления"></option>
+                    <option value="Руководитель"></option><option value="Индивидуальный предприниматель"></option>
+                </datalist>
+
+                <div class="d-flex flex-wrap gap-2 sticky-actions">
+                    <button class="btn btn-outline-primary" name="then" value="save">Сохранить черновик</button>
+                    @if (Model.IsExecutorManager)
+                    {
+                        <button class="btn btn-primary" name="then" value="send"
+                                onclick="return confirm('Сформировать окончательную редакцию (каз. + рус.) и направить на подпись ЭЦП? Изменить текст можно будет только через возврат на доработку.')">
+                            Сформировать и отправить на подпись
+                        </button>
+                    }
+                    <a class="btn btn-light" target="_blank" asp-action="Pdf" asp-route-id="@c.Id">Предпросмотр PDF ↗</a>
+                </div>
+                @if (!Model.IsExecutorManager)
+                {
+                    <p class="form-text mt-2">Вы можете поправить реквизиты своей организации. Условия и реквизиты исполнителя заполняет экспертная организация.</p>
+                }
+            </form>
+        }
+        else
+        {
+            <div class="card contract-preview">
+                <iframe src="@Url.Action("Pdf", new { id = c.Id })" title="Текст договора (PDF)"></iframe>
+            </div>
+        }
+    </div>
+
+    <div class="col-xl-5">
+        @if (c.IsEditable)
+        {
+            <div class="card mb-3">
+                <div class="card-body small">
+                    @if (problems.Count > 0)
+                    {
+                        <div class="fw-semibold mb-1">Чтобы сформировать договор, заполните:</div>
+                        <ul class="mb-0 ps-3">@foreach (var pr in problems) { <li>@pr</li> }</ul>
+                    }
+                    else
+                    {
+                        <div class="text-success fw-semibold">✓ Все реквизиты заполнены — договор можно формировать.</div>
+                    }
+                </div>
+            </div>
+        }
+
+        <div class="card mb-3">
+            <div class="card-header fw-semibold">Подписи ЭЦП / ЭЦҚ қолтаңбалары</div>
+            <ul class="list-group list-group-flush">
+                @foreach (var party in new[] { ContractPartyRole.Customer, ContractPartyRole.Executor })
+                {
+                    var s = c.Signatures.FirstOrDefault(x => x.Party == party);
+                    <li class="list-group-item">
+                        <div class="d-flex justify-content-between align-items-center gap-2">
+                            <div>
+                                <div class="fw-semibold">@(party == ContractPartyRole.Customer ? "Заказчик / Тапсырыс беруші" : "Исполнитель / Орындаушы")</div>
+                                <div class="small text-muted">@c.PartyOf(party).NameRu</div>
+                            </div>
+                            @if (s is null)
+                            {
+                                <span class="badge text-bg-light">@(c.Status == ContractStatus.OnSigning ? "ожидается" : "—")</span>
+                            }
+                            else
+                            {
+                                <span class="badge text-bg-success">подписано</span>
+                            }
+                        </div>
+                        @if (s is not null)
+                        {
+                            <div class="eds-stamp mt-2">
+                                <div><strong>@s.SignerName</strong> · ИИН @KzIdNumber.Mask(s.SignerIin)</div>
+                                <div>@s.OrganizationName · БИН @s.OrganizationBin</div>
+                                <div>Сертификат № <span class="mono">@s.CertificateSerial</span></div>
+                                <div>@s.CertificateIssuer · действителен до @s.CertificateNotAfter.ToString("dd.MM.yyyy")</div>
+                                <div>Подписано @s.SignedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm") ·
+                                    <a asp-action="SignatureFile" asp-route-id="@c.Id" asp-route-signatureId="@s.Id">файл подписи .cms</a></div>
+                            </div>
+                        }
+                    </li>
+                }
+            </ul>
+            @if (Model.CanSign)
+            {
+                <div class="card-body border-top">
+                    <form asp-action="Sign" asp-route-id="@c.Id" method="post" data-eds-cms-form
+                          data-eds-source="@Url.Action("SignData", new { id = c.Id })">
+                        <input type="hidden" name="cms" />
+                        <input type="hidden" name="sha256" />
+                        <button type="button" class="btn btn-primary w-100" data-eds-cms>
+                            Подписать ЭЦП как @(Model.SigningParty == ContractPartyRole.Executor ? "исполнитель" : "заказчик")
+                        </button>
+                        <div class="small text-muted mt-2" data-eds-status>
+                            Нужен NCALayer и ключ ПОДПИСИ (RSA256_… / GOSTKNCA_…) с БИН вашей организации.
+                        </div>
+                    </form>
+                </div>
+            }
+        </div>
+
+        @if (c.FileSha256 is not null)
+        {
+            <div class="card mb-3">
+                <div class="card-header fw-semibold">Документ</div>
+                <div class="card-body small">
+                    <div class="mb-2">SHA-256 подлинника:<div class="mono text-break">@c.FileSha256</div></div>
+                    <div class="d-grid gap-2">
+                        <a class="btn btn-outline-primary btn-sm" asp-action="Pdf" asp-route-id="@c.Id" asp-route-download="true">Скачать PDF (подлинник)</a>
+                        @if (c.Signatures.Count > 0)
+                        {
+                            <a class="btn btn-outline-primary btn-sm" asp-action="Pdf" asp-route-id="@c.Id" asp-route-download="true" asp-route-signed="true">PDF с листом сведений об ЭЦП</a>
+                            <a class="btn btn-outline-primary btn-sm" asp-action="Package" asp-route-id="@c.Id">Пакет ZIP: PDF + подписи .cms</a>
+                            <form asp-action="Verify" asp-route-id="@c.Id" method="post" class="d-grid">
+                                <button class="btn btn-light btn-sm">Проверить подписи</button>
+                            </form>
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+
+        @if (Model.CanReturn)
+        {
+            <div class="card">
+                <div class="card-body">
+                    <button class="btn btn-outline-warning btn-sm" data-bs-toggle="collapse" data-bs-target="#return-form">Вернуть на доработку</button>
+                    <form asp-action="Return" asp-route-id="@c.Id" method="post" class="collapse mt-2" id="return-form">
+                        <textarea class="form-control form-control-sm mb-2" name="reason" rows="3" required maxlength="1000"
+                                  placeholder="Что исправить? Например: неверный ИИК заказчика"></textarea>
+                        <button class="btn btn-warning btn-sm">Вернуть@(c.Signatures.Count > 0 ? " (подписи будут аннулированы)" : "")</button>
+                    </form>
+                </div>
+            </div>
+        }
+    </div>
+</div>
+
+@section Scripts {
+    <partial name="_EdsSign" />
+}

@@ -71,7 +71,13 @@ public static class DependencyInjection
             c.Timeout = TimeSpan.FromSeconds(20);
         });
         services.AddScoped<Eds.EdsVerifier>();
+        services.AddScoped<Eds.EdsDocumentVerifier>();
+        services.AddScoped<Contracts.ContractService>();
+        // Шрифт для PDF договора: своя папка (TTF с казахскими буквами) или системный Times New Roman / PT Serif.
+        var fonts = config["Contracts:FontsPath"] ?? "App_Data/fonts";
+        Contracts.ContractPdf.Configure(Path.IsPathRooted(fonts) ? fonts : Path.Combine(contentRootPath, fonts));
         services.AddScoped<Eds.EdsAccountService>();
+        services.AddScoped<Chat.ChatService>();
 
         return services;
     }

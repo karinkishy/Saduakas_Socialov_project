@@ -1,0 +1,54 @@
+@model ChatListViewModel
+@using Expertise.Infrastructure.Chat
+@{
+    ViewData["Title"] = "Сообщения";
+}
+<div class="page-head">
+    <div>
+        <div class="eyebrow">Переписка</div>
+        <h1 class="h3 mb-0">Сообщения</h1>
+    </div>
+    <a class="btn btn-outline-primary" asp-controller="Support" asp-action="Create">Написать в техподдержку</a>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-7">
+        <h2 class="h5 mb-3">Чаты по проектам</h2>
+        @if (Model.Projects.Count == 0)
+        {
+            <div class="card"><div class="card-body text-muted">
+                Переписок пока нет. Чат с @(User.IsInRole(Roles.Customer) ? "экспертной организацией" : "заказчиком")
+                открывается со страницы проекта — кнопка «Чат с …».
+                <a asp-controller="Projects" asp-action="Index">Перейти к проектам →</a>
+            </div></div>
+        }
+        else
+        {
+            <div class="list-group chat-list">
+                @foreach (var c in Model.Projects)
+                {
+                    <partial name="_ChatListRow" model="c" />
+                }
+            </div>
+        }
+    </div>
+    <div class="col-lg-5">
+        <h2 class="h5 mb-3">Мои обращения в поддержку</h2>
+        @if (Model.Support.Count == 0)
+        {
+            <div class="card"><div class="card-body text-muted">
+                Не получается войти, загрузить файл или что-то работает не так? Опишите проблему —
+                специалист ответит в чате. Можно приложить скриншот или видео.
+            </div></div>
+        }
+        else
+        {
+            <div class="list-group chat-list">
+                @foreach (var c in Model.Support)
+                {
+                    <partial name="_ChatListRow" model="c" />
+                }
+            </div>
+        }
+    </div>
+</div>
